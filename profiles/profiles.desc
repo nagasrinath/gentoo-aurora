@@ -1,0 +1,5 @@
+# The three installation profiles of the native Aurora installer
+# (gentoo-minimal, gentoo-kde, gentoo-gnome).
+arm64	aurora/minimal	dev
+arm64	aurora/kde	dev
+arm64	aurora/gnome	dev

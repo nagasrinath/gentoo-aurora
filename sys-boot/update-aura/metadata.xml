@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Aurora's Apple Silicon maintenance scripts, vendor firmware dracut modules (91kernel-modules-aurora, 99aurora-firmware), and Stage 2 updater: a kernel, aura or U-Boot update composes a new Stage 2, arms aura's one-shot trial and keeps the live image until aurora-stage2-commit.service accepts the trial boot. A guard timer returns an uncommitted trial to the configured Stage 2.</longdescription>
+	<upstream>
+		<remote-id type="github">asahi-alarm/asahi-scripts</remote-id>
+	</upstream>
+</pkgmetadata>

@@ -1,0 +1,8 @@
+# The GNOME installation's packages that Gentoo keywords for testing on arm64
+# only.
+gnome-base/gnome-light ~arm64
+gnome-extra/gnome-software ~arm64
+media-gfx/loupe ~arm64
+dev-util/sysprof-capture ~arm64
+gnome-base/gnome-core-libs ~arm64
+gnome-base/librsvg ~arm64

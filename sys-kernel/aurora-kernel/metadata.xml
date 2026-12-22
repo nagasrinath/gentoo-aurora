@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Aurora Silicon's shared kernel for Apple Silicon Macs, configured and built as alarm-aurora and debian-aurora build it: one universal configuration plus the source-pinned asahi.config, LLVM 23 and the pinned Rust toolchain with the kernel's private bindgen. The image, modules (with apfs.ko from aurora-silicon/apfs) and the Apple device trees with their DT ABI generation, which update-aura composes into Stage 2. installkernel installs it as /boot/vmlinuz-RELEASE with a dracut initrd and a GRUB entry.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/linux</remote-id>
+	</upstream>
+</pkgmetadata>

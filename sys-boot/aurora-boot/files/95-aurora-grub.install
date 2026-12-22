@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# installkernel plugin (traditional layout): after 91-grub-mkconfig.install
+# regenerated grub.cfg for a new kernel, keep GRUB's lookups on the startup
+# disk again, as debian-aurora's update-grub does after Debian's.
+#
+#   95-aurora-grub.install KERNEL_VERSION KERNEL_IMAGE
+if [ -x /usr/lib/aurora/aurora-harden-grub ] && [ -f /usr/lib/aurora/image-format ] && mountpoint -q /boot/efi; then
+	/usr/lib/aurora/aurora-harden-grub --flavor arch ||
+		echo "aurora-boot: aurora-harden-grub failed; GRUB may search other disks at the next boot" >&2
+fi
+exit 0

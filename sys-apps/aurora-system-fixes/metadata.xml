@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>systemd, udev and GSettings defaults for Apple Silicon Macs, each waiting for a named upstream fix or recording a platform decision: firmware model and vendor names, the render-only GPU card, wake for network on the power adapter, host-played trackpad clicks, the Mission Control key, a reboot watchdog within the Apple watchdog's range, PCIe ASPM substates and no realtime utilization floor, unit ordering fixes, mpv's safe hardware decoding, 2 MiB contpte mTHP, and /dev/accel permissions for the Neural Engine.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/debian-aurora</remote-id>
+	</upstream>
+</pkgmetadata>

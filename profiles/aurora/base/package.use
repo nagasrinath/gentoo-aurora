@@ -1,0 +1,31 @@
+# GRUB and dracut install each kernel: /boot/vmlinuz-<release> and
+# /boot/initramfs-<release>.img, as aurora-platform's finalizer and
+# aurora-firstboot expect, and grub-mkconfig after it. aurora-boot's
+# installkernel plugins then harden GRUB's lookups and refresh Stage 2.
+sys-kernel/installkernel dracut grub -systemd -systemd-boot -uki -ukify -efistub -refind -ugrd
+
+# The encrypted root is opened by systemd-cryptsetup in the initrd, and the
+# verified passphrase is cached with keyctl for the greeter. The power budget
+# follows power-profiles-daemon, which needs polkit, on minimal installs too
+# (as on Debian and Arch).
+sys-apps/systemd cryptsetup policykit
+sys-apps/keyutils -static-libs
+
+# U-Boot's host tools (mkeficapsule) use GnuTLS's PKCS#11 interface, as
+# Debian's and Fedora's GnuTLS provide it.
+net-libs/gnutls pkcs11
+
+# The speaker and microphone graphs run LV2 plugins inside PipeWire, which is
+# the sound server (PulseAudio and ALSA clients through it).
+media-video/pipewire lv2 sound-server pipewire-alsa
+media-libs/lsp-plugins lv2 -vst3 -X
+
+# Borealis, Aurora's Vulkan driver (Mesa's asahi Vulkan driver), on every
+# installation, minimal ones included.
+media-libs/mesa vulkan
+
+# NetworkManager's Wi-Fi backend, also on minimal installations.
+net-wireless/wpa_supplicant dbus
+
+# Firefox decodes VP8 and VP9 with libvpx's post-processing.
+media-libs/libvpx postproc

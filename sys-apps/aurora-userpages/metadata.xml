@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>userpages 4k COMMAND runs a program, and the programs it starts, with 4K pages on Aurora's 16K kernel, for software that assumes 4K pages. It needs user4k=on on the kernel command line, which this package's GRUB drop-in adds.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/linux</remote-id>
+	</upstream>
+</pkgmetadata>

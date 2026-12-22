@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Plasma Setup, the first-run wizard of KDE Plasma that creates the owner account at the first boot of an Aurora KDE Plasma installation, with alarm-aurora's patch that keeps the setup user's files non-executable. plasma-setup.service is installed disabled; the image enables it.</longdescription>
+	<upstream>
+		<remote-id type="kde-invent">plasma/plasma-setup</remote-id>
+	</upstream>
+</pkgmetadata>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Everything an Aurora installation on an Apple Silicon Mac needs from the aurora repository: the kernel and boot chain, first boot and platform services, the Mac's firmware handoff, Aurora's Mesa, the video decoder, the speaker protection and audio graphs, and the branding. With USE=kde or USE=gnome, also that desktop's first-boot pieces. Installed systems get new hardware packages through it.</longdescription>
+	<use>
+		<flag name="kde">The KDE Plasma installation's first-boot pieces: Plasma Login Manager, Plasma Setup, Plymouth with the Aurora theme</flag>
+		<flag name="gnome">The GNOME installation's first-boot pieces: GDM, GNOME Initial Setup, Plymouth with the Aurora theme</flag>
+	</use>
+	<upstream>
+		<remote-id type="github">aurora-silicon/gentoo-aurora</remote-id>
+	</upstream>
+</pkgmetadata>

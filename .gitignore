@@ -1,0 +1,5 @@
+/cache/
+/out/
+/sec-keys/openpgp-keys-aurora/files/development.asc
+__pycache__/
+/metadata/md5-cache/

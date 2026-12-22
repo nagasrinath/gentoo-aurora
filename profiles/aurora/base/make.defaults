@@ -1,0 +1,13 @@
+# Settings every Aurora Gentoo installation shares, on top of Gentoo's arm64
+# 23.0 systemd profile (minimal) or its Plasma or GNOME desktop profile.
+
+# The Apple GPU: Mesa's asahi Gallium driver and Borealis, Aurora's Vulkan
+# driver, from Aurora's Mesa (media-libs/mesa::aurora).
+VIDEO_CARDS="asahi"
+
+# GRUB boots from the EFI system partition aura hands off (arm64-efi).
+GRUB_PLATFORMS="efi-64"
+
+# Aurora's kernel is sys-kernel/aurora-kernel; out-of-tree module ebuilds must
+# not pull in Gentoo's distribution kernel.
+USE="-dist-kernel"

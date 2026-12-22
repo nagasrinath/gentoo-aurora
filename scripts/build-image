@@ -1,0 +1,471 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Build and seal an image of "Aurora, based on Gentoo" for the native installer.
+#
+#   scripts/build-image PROFILE BINHOST [CHANNEL]
+#
+# PROFILE is gentoo-kde, gentoo-gnome or gentoo-minimal. BINHOST is the signed
+# Aurora binary package repository the image installs Aurora's packages from:
+# a local directory (scripts/build-package output), served on loopback while
+# the image is built, or an https URL. Gentoo's own packages come from
+# Gentoo's signed arm64 binary package host, and are built from the pinned
+# repository snapshot where it has none. CHANNEL (testing or stable) is the
+# feed the installed system follows afterwards. The stage3 and the repository
+# snapshot are the ones pinned in images/base.json (scripts/fetch-base.py).
+#
+# Follows alarm-aurora's and debian-aurora's scripts/build-image step for
+# step; docs/images.md lists where Gentoo differs. Requires a disposable
+# privileged native AArch64 builder, as the shared finalizer does.
+#
+# Environment:
+#   AURORA_BINHOST_KEY      the public key Aurora's packages are signed with
+#                           (default: keys/aurora-gentoo-binhost.asc; a local
+#                           build uses scripts/dev-signing-key's)
+#   AURORA_PLATFORM_SOURCE  an aurora-platform checkout whose
+#                           images/finalize-image knows the gentoo-* profiles
+#                           (default: the aurora-firstboot pin, or while that
+#                           predates Gentoo support, scripts/fetch-finalizer)
+#   AURORA_OVERLAY_URL      where installed systems sync this repository
+set -euo pipefail
+trap 'status=$?; echo "Aurora image failed ($status) at line $LINENO: $BASH_COMMAND" >&2; exit "$status"' ERR
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# An image serves every Mac, whichever one builds it.
+export AURORA_DEVICE_TREE_COMPATIBLE=/nonexistent
+profile=${1:?gentoo-kde, gentoo-gnome or gentoo-minimal required}
+binhost=${2:?signed Aurora binary package repository required}
+channel=${3:-testing}
+[[ $profile =~ ^gentoo-(kde|gnome|minimal)$ && $channel =~ ^(testing|stable)$ ]]
+[[ $(id -u) == 0 && $(uname -m) == aarch64 ]]
+desktop=${profile#gentoo-}
+key=${AURORA_BINHOST_KEY:-$root/keys/aurora-gentoo-binhost.asc}
+[[ -s $key ]]
+overlay_url=${AURORA_OVERLAY_URL:-https://github.com/aurora-silicon/gentoo-aurora.git}
+feed=https://aurorasilicon.org/gentoo-aurora/$channel/arm64
+# The image is built from committed sources only: installed systems sync this
+# repository with git, and the commit names exactly what the image carries.
+overlay_commit=$(git -C "$root" rev-parse --verify HEAD)
+if [[ -n $(git -C "$root" status --porcelain --untracked-files=no) ]]; then
+  echo "build-image: commit your changes first; the image carries $overlay_commit" >&2
+  exit 1
+fi
+
+base=$(python3 "$root/scripts/fetch-base.py" "$profile")
+stage3=$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["stage3"][sys.argv[2]])' "$base" "$profile")
+snapshot=$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["snapshot"])' "$base")
+gentoo_binhost=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["binhost"])' "$root/images/base.json")
+
+output=$root/out/$profile
+[[ ! -e $output ]]
+mkdir -p "$output"
+image=$output/aurora.raw
+# Larger than alarm-aurora's and debian-aurora's 6 and 16 GiB: Gentoo keeps
+# each kernel's module headers in its own slot (/usr/src/linux-<release>)
+# and the whole linux-firmware tree, and its repository snapshot, so a kernel
+# update needs room the others do not. Empty space costs nothing in the
+# sparse, compressed payload; the installer grows the root to the space the
+# owner chooses.
+size=10G
+[[ $desktop == minimal ]] || size=20G
+truncate -s "$size" "$image"
+printf 'label: gpt\nsector-size: 4096\n\nstart=2048,size=131072,type=U\nsize=262144,type=BC13C2FF-59E6-4262-A352-B275FD6F7172\ntype=B921B045-1DF0-41C3-AF44-4C6F280D3FAE\n' | sfdisk --sector-size 4096 "$image"
+loop='' server='' mountbase=$(mktemp -d)
+mountroot=$mountbase/root
+verifyroot=$mountbase/verify
+cleanup() {
+  local status=$? clean=1
+  trap - EXIT
+  [[ -z $server ]] || kill "$server" 2>/dev/null || true
+  for path in "$mountroot/var/tmp/portage" "$mountroot/var/cache/binhost" "$mountroot/var/cache/binpkgs" \
+    "$mountroot/var/cache/distfiles" "$mountroot/dev" "$mountroot/proc" "$mountroot/sys" \
+    "$mountroot/run" "$mountroot/boot/efi" "$mountroot/boot" "$mountroot" "$verifyroot" "$mountbase"; do
+    if mountpoint -q "$path"; then umount -R "$path" || clean=0; fi
+  done
+  if (( clean )); then
+    [[ -z $loop ]] || losetup -d "$loop" 2>/dev/null || true
+    rm -rf "$mountbase"
+  else echo "Image mounts remain at $mountbase" >&2; status=1; fi
+  exit "$status"
+}
+trap cleanup EXIT
+# Keep image mounts private so they never propagate into host slave mount
+# namespaces (which would keep superblocks alive across umount and lose writes).
+mount --bind "$mountbase" "$mountbase"
+mount --make-private "$mountbase"
+mkdir -p "$mountroot" "$verifyroot"
+
+# A local binary package repository is served on loopback, so Portage reaches
+# it over http inside the image, as it reaches the published feed.
+if [[ -d $binhost ]]; then
+  [[ -s $binhost/Packages ]] || { echo "build-image: $binhost has no Packages index" >&2; exit 1; }
+  port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  python3 -m http.server --bind 127.0.0.1 --directory "$binhost" "$port" >/dev/null 2>&1 &
+  server=$!
+  binhost=http://127.0.0.1:$port
+  for _ in $(seq 50); do curl -fsS "$binhost/Packages" >/dev/null 2>&1 && break; sleep 0.1; done
+fi
+[[ $binhost =~ ^https?:// ]]
+curl -fsS "$binhost/Packages" >/dev/null
+
+loop=$(losetup --find --show --partscan --sector-size 4096 "$image")
+udevadm settle 2>/dev/null || true
+for partition in "${loop}p"{1..3}; do
+  [[ -b $partition ]] || { echo "losetup --partscan left no $partition" >&2; exit 1; }
+done
+mkfs.vfat -F32 -n AURORA_EFI "${loop}p1"
+mkfs.ext4 -F -L AURORA_BOOT "${loop}p2"
+mkfs.btrfs -f -L AURORA_ROOT -s 4096 -n 16384 "${loop}p3"
+mount "${loop}p3" "$mountroot"
+btrfs subvolume create "$mountroot/root"
+btrfs subvolume create "$mountroot/home"
+umount "$mountroot"
+mount -o subvol=root,compress=zstd:1 "${loop}p3" "$mountroot"
+
+# Gentoo's signed arm64 stage3 for the profile (systemd, or desktop-systemd
+# for the desktops), checked by fetch-base.py.
+# /dev is bind-mounted from the builder; its nodes in the archive are not needed.
+tar --numeric-owner --xattrs-include='*.*' --exclude='./dev/*' -xpf "$stage3" -C "$mountroot"
+mkdir -p "$mountroot"/{dev,proc,sys,run,boot}
+mount "${loop}p2" "$mountroot/boot"
+mkdir -p "$mountroot/boot/efi"
+mount "${loop}p1" "$mountroot/boot/efi"
+mount --rbind /dev "$mountroot/dev"
+mount --make-rslave "$mountroot/dev"
+mount -t proc proc "$mountroot/proc"
+mount --rbind /sys "$mountroot/sys"
+mount --make-rslave "$mountroot/sys"
+mount -t tmpfs tmpfs "$mountroot/run"
+rm -f "$mountroot/etc/resolv.conf"
+cp -L /etc/resolv.conf "$mountroot/etc/resolv.conf"
+# Portage's downloads, binary packages and build directories stay on the
+# builder: they would fill the image, and none of them belongs in it.
+# Sources are kept in cache/distfiles for later builds.
+mkdir -p "$root/cache/distfiles" "$mountbase/build/binhost" "$mountbase/build/binpkgs" "$mountbase/build/tmp"
+for cache in distfiles:"$root/cache/distfiles" binhost:"$mountbase/build/binhost" binpkgs:"$mountbase/build/binpkgs"; do
+  install -d "$mountroot/var/cache/${cache%%:*}"
+  mount --bind "${cache#*:}" "$mountroot/var/cache/${cache%%:*}"
+done
+install -d "$mountroot/var/tmp/portage"
+mount --bind "$mountbase/build/tmp" "$mountroot/var/tmp/portage"
+
+# The repository snapshot (verified by fetch-base.py) and this repository at
+# the image's commit, as the git checkout installed systems sync.
+install -d "$mountroot/var/db/repos/gentoo"
+tar -xJf "$snapshot" --strip-components=1 -C "$mountroot/var/db/repos/gentoo"
+git clone --quiet --no-local --depth 1 "file://$root" "$mountroot/var/db/repos/aurora"
+git -C "$mountroot/var/db/repos/aurora" remote set-url origin "$overlay_url"
+[[ $(git -C "$mountroot/var/db/repos/aurora" rev-parse HEAD) == "$overlay_commit" ]]
+chroot "$mountroot" chown -R portage:portage /var/db/repos/aurora
+chroot "$mountroot" chown portage:portage /var/cache/distfiles /var/cache/binhost /var/cache/binpkgs /var/tmp/portage
+
+# Portage configuration: Aurora's profile for the desktop, both signed binary
+# package feeds, the aurora repository synced from git.
+ln -sfn ../../var/db/repos/aurora/profiles/aurora/$desktop "$mountroot/etc/portage/make.profile"
+install -d -m 0755 "$mountroot/etc/portage/repos.conf" "$mountroot/etc/portage/binrepos.conf"
+cat > "$mountroot/etc/portage/repos.conf/gentoo.conf" <<'EOF'
+[DEFAULT]
+main-repo = gentoo
+
+[gentoo]
+location = /var/db/repos/gentoo
+sync-type = rsync
+sync-uri = rsync://rsync.gentoo.org/gentoo-portage
+auto-sync = yes
+sync-rsync-verify-jobs = 1
+sync-rsync-verify-metamanifest = yes
+sync-rsync-verify-max-age = 3
+sync-openpgp-key-path = /usr/share/openpgp-keys/gentoo-release.asc
+sync-openpgp-keyserver = hkps://keys.gentoo.org
+sync-openpgp-key-refresh-retry-count = 40
+sync-openpgp-key-refresh-retry-overall-timeout = 1200
+sync-openpgp-key-refresh-retry-delay-exp-base = 2
+sync-openpgp-key-refresh-retry-delay-max = 60
+sync-openpgp-key-refresh-retry-delay-mult = 4
+EOF
+cat > "$mountroot/etc/portage/repos.conf/aurora.conf" <<EOF
+# Aurora's packages, profiles and hardware integration for Apple Silicon Macs.
+[aurora]
+location = /var/db/repos/aurora
+sync-type = git
+sync-uri = $overlay_url
+sync-depth = 1
+auto-sync = yes
+EOF
+# The stage3's own entry (catalyst's gentoo.conf) is replaced by this one.
+rm -f "$mountroot"/etc/portage/binrepos.conf/gentoo.conf
+cat > "$mountroot/etc/portage/binrepos.conf/gentoobinhost.conf" <<EOF
+[gentoobinhost]
+priority = 1
+sync-uri = $gentoo_binhost
+verify-signature = true
+EOF
+# The build installs from BINHOST; the image follows the channel's feed
+# afterwards (written below, once the build is done).
+cat > "$mountroot/etc/portage/binrepos.conf/aurora.conf" <<EOF
+[aurora]
+priority = 10
+sync-uri = $binhost
+verify-signature = true
+EOF
+jobs=$(nproc)
+cat > "$mountroot/etc/portage/make.conf" <<EOF
+# Aurora, based on Gentoo. Gentoo's and Aurora's signed binary packages are
+# used wherever they match; everything else is built from source.
+COMMON_FLAGS="-O2 -pipe"
+CFLAGS="\${COMMON_FLAGS}"
+CXXFLAGS="\${COMMON_FLAGS}"
+FCFLAGS="\${COMMON_FLAGS}"
+FFLAGS="\${COMMON_FLAGS}"
+CHOST="aarch64-unknown-linux-gnu"
+LC_MESSAGES=C.UTF-8
+FEATURES="getbinpkg binpkg-request-signature"
+EMERGE_DEFAULT_OPTS="--binpkg-respect-use=y"
+ACCEPT_LICENSE="-* @FREE @BINARY-REDISTRIBUTABLE"
+EOF
+# The build's own settings, removed again before the image is sealed.
+install -d "$mountroot/etc/portage/package.use"
+printf 'MAKEOPTS="-j%s"\n' "$jobs" > "$mountroot/etc/portage/make.conf.aurora-build"
+printf '\nsource /etc/portage/make.conf.aurora-build\n' >> "$mountroot/etc/portage/make.conf"
+
+# Portage checks Gentoo's binary packages with the keys getuto trusts, and
+# Aurora's with Aurora's key, which the keyring's local key certifies
+# (sec-keys/openpgp-keys-aurora does the same on installed systems).
+chroot "$mountroot" getuto
+install -m 0644 "$key" "$mountroot/tmp/aurora-binhost.asc"
+chroot "$mountroot" /bin/bash -c '
+  set -euo pipefail
+  export GNUPGHOME=/etc/portage/gnupg
+  gpg --batch --quiet --import /tmp/aurora-binhost.asc
+  fingerprint=$(gpg --batch --with-colons --show-keys /tmp/aurora-binhost.asc | awk -F: "/^fpr:/ { print \$10; exit }")
+  gpg --batch --yes --no-tty --pinentry-mode loopback --passphrase-file /etc/portage/gnupg/pass \
+    --quick-lsign-key "$fingerprint"
+  gpg --batch --check-trustdb
+  chmod ugo+r /etc/portage/gnupg/trustdb.gpg
+  gpgconf --kill all'
+rm -f "$mountroot/tmp/aurora-binhost.asc"
+
+# Aurora's hardware stack and the desktop (images/packages.json), as
+# alarm-aurora's and debian-aurora's package lists, with Gentoo's names.
+# sys-apps/aurora-meta carries the hardware stack and each desktop's
+# first-boot pieces (USE kde or gnome, from the profile), so installed
+# systems keep up with it.
+mapfile -t packages < <(python3 -c 'import json, sys
+lists = json.load(open(sys.argv[1]))
+print("\n".join(lists["common"] + lists[sys.argv[2]]))' "$root/images/packages.json" "$desktop")
+# Resolve the whole transaction once first (fails at once on a missing
+# package or a conflict, which no retry can fix), then fetch with retries and
+# install from what was fetched.
+chroot "$mountroot" emerge --pretend --quiet --update --deep --newuse --getbinpkg --usepkg \
+  @world "${packages[@]}" >/dev/null
+attempt=1
+until chroot "$mountroot" emerge --fetchonly --quiet --update --deep --newuse --getbinpkg --usepkg \
+  @world "${packages[@]}"; do
+  (( attempt++ < 3 ))
+  sleep 30
+done
+chroot "$mountroot" emerge --quiet-build=y --update --deep --newuse --getbinpkg --usepkg --with-bdeps=n \
+  --noreplace @world "${packages[@]}"
+chroot "$mountroot" emerge --quiet --depclean --with-bdeps=n
+# Aurora's builds stand where Gentoo's would: one Mesa build from ::aurora,
+# Aurora's kernel, boot chain and speaker stack, and none of Asahi's.
+repository_of() { cat "$mountroot"/var/db/pkg/"$1"-[0-9]*/repository 2>/dev/null; }
+for package in media-libs/mesa sys-kernel/aurora-kernel sys-boot/aura sys-boot/uboot-aurora sys-boot/update-aura \
+  sys-boot/aurora-boot sys-apps/aurora-platform sys-firmware/aurora-firmware media-libs/aurora-audio; do
+  [[ $(repository_of "$package") == aurora ]] || { echo "$package is not Aurora's build" >&2; exit 1; }
+done
+for package in sys-apps/asahi-scripts sys-kernel/gentoo-kernel sys-kernel/gentoo-kernel-bin x11-misc/sddm; do
+  if compgen -G "$mountroot/var/db/pkg/$package-[0-9]*" >/dev/null; then
+    echo "$package is installed beside Aurora's stack" >&2; exit 1
+  fi
+done
+
+# A UTF-8 default locale; first-boot setup may change the language afterwards.
+grep -q '^en_US\.UTF-8 UTF-8' "$mountroot/etc/locale.gen" || printf 'en_US.UTF-8 UTF-8\n' >> "$mountroot/etc/locale.gen"
+chroot "$mountroot" locale-gen
+printf 'LANG=en_US.UTF-8\n' > "$mountroot/etc/locale.conf"
+chroot "$mountroot" eselect locale set en_US.utf8
+# The console keymap the initrd's password prompt uses; first boot follows the
+# desktop layout from here (aurora-platform).
+[[ -s $mountroot/etc/vconsole.conf ]] || printf 'KEYMAP=us\n' > "$mountroot/etc/vconsole.conf"
+
+# Images carry no account, no machine identity and no host keys;
+# aurora-firstboot or the desktop's setup names the Mac and creates the owner
+# in wheel.
+chroot "$mountroot" getent group wheel >/dev/null
+chroot "$mountroot" usermod -L root
+grep -qx 'SHELL=/bin/bash' "$mountroot/etc/default/useradd"
+rm -f "$mountroot/etc/ssh/"ssh_host_* "$mountroot/var/lib/systemd/random-seed" "$mountroot/etc/hostname"
+printf 'uninitialized\n' > "$mountroot/etc/machine-id"
+
+# An install's first boot applies every preset in enable-only mode. Apply
+# them here in full, so the image already has what they enable and nothing
+# else (aurora-boot's 81-aurora-image-enable.preset names the units the image
+# keeps on). A full pass also drops /etc/systemd/system/default.target, which
+# is set below.
+chroot "$mountroot" systemctl preset-all --preset-mode=full
+chroot "$mountroot" systemctl preset-all --global --preset-mode=full
+chroot "$mountroot" systemctl enable NetworkManager.service bluetooth.service aurora-peripherals.service \
+  systemd-resolved.service
+chroot "$mountroot" systemctl disable systemd-networkd.service systemd-networkd.socket \
+  systemd-networkd-wait-online.service 2>/dev/null || true
+# OpenSSH is installed for owners who want remote login; sshd stays off.
+chroot "$mountroot" systemctl disable sshd.service sshd.socket 2>/dev/null || true
+install -d -m 0755 "$mountroot/etc/NetworkManager/conf.d"
+printf '[main]\ndns=systemd-resolved\n' > "$mountroot/etc/NetworkManager/conf.d/20-aurora-dns.conf"
+ln -sfn /run/systemd/resolve/stub-resolv.conf "$mountroot/etc/resolv.conf"
+case $desktop in
+  # Plasma Login Manager: its greeter runs on KWin Wayland, so it is drawn at
+  # the display's scale.
+  kde) chroot "$mountroot" systemctl enable plasmalogin.service plasma-setup.service
+    chroot "$mountroot" systemctl set-default graphical.target;;
+  gnome) chroot "$mountroot" systemctl enable gdm.service
+    chroot "$mountroot" systemctl set-default graphical.target;;
+  *) chroot "$mountroot" systemctl set-default multi-user.target;;
+esac
+if [[ $desktop == kde ]]; then
+  # Plasma Setup writes its setup user's autologin for the display manager
+  # whose unit is enabled; only Plasma Login may be the KDE display manager.
+  [[ $(chroot "$mountroot" systemctl is-enabled plasmalogin.service) == enabled ]]
+  [[ $(readlink "$mountroot/etc/systemd/system/display-manager.service") == */plasmalogin.service ]]
+  # aurora-firstboot holds plymouth-quit until GPU and owner setup finish.
+  # Plasma Login must wait for that handoff, never replace the quit job.
+  [[ -f $mountroot/usr/lib/systemd/system/plasmalogin.service.d/aurora-gpu-ready.conf ]]
+  [[ -f $mountroot/usr/lib/systemd/system/plymouth-quit.service.d/aurora-firstboot.conf ]]
+fi
+if [[ $desktop != minimal ]]; then
+  # The Aurora theme draws aura's logo where aura left it, with the spinner
+  # below; dracut adds Plymouth to the initrd where it is installed.
+  chroot "$mountroot" plymouth-set-default-theme aurora
+fi
+
+root_uuid=$(blkid -s UUID -o value "${loop}p3")
+boot_uuid=$(blkid -s UUID -o value "${loop}p2")
+efi_uuid=$(blkid -s UUID -o value "${loop}p1")
+printf 'UUID=%s / btrfs subvol=root,compress=zstd:1 0 0\nUUID=%s /home btrfs subvol=home,compress=zstd:1 0 0\nUUID=%s /boot ext4 defaults 0 2\nUUID=%s /boot/efi vfat umask=0077 0 2\n' "$root_uuid" "$root_uuid" "$boot_uuid" "$efi_uuid" > "$mountroot/etc/fstab"
+# GRUB's settings: Gentoo's /etc/default/grub without its theme (the console
+# keeps aura's logo on screen, 40-aurora-console.cfg) and with root= by
+# filesystem UUID, as on the other distributions; upstream's 10_linux adds
+# rootflags=subvol=root itself for a root on a Btrfs subvolume. Then the
+# drop-ins in /etc/default/grub.d, which Gentoo's grub-mkconfig does not read
+# by itself.
+sed -i -e '/^GRUB_THEME=/d' -e '/^GRUB_DISABLE_LINUX_PARTUUID=/d' "$mountroot/etc/default/grub"
+# Quiet by default; desktop images boot to the splash. The console is the
+# display: a device tree's serial console would otherwise get Plymouth's
+# prompts as text.
+cmdline='quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto console=tty0'
+[[ $desktop == minimal ]] || cmdline+=' splash'
+printf '\nGRUB_CMDLINE_LINUX_DEFAULT="%s"\n' "$cmdline" >> "$mountroot/etc/default/grub"
+cat "$mountroot/usr/share/aurora-boot/grub-d.cfg" >> "$mountroot/etc/default/grub"
+kernels=("$mountroot"/usr/lib/modules/*)
+(( ${#kernels[@]} == 1 ))
+kernel=${kernels[0]##*/}
+[[ $kernel == *-aurora* ]]
+chroot "$mountroot" dracut --force --no-hostonly "/boot/initramfs-$kernel.img" "$kernel"
+[[ -f $mountroot/boot/vmlinuz-$kernel ]]
+chroot "$mountroot" grub-install --target=arm64-efi --efi-directory=/boot/efi --removable --no-nvram
+chroot "$mountroot" grub-mkconfig -o /boot/grub/grub.cfg
+# aurora-userpages' GRUB drop-in turns per-process 4K userspace pages on.
+grep -Eq '^\s*linux\s.*\suser4k=on(\s|$)' "$mountroot/boot/grub/grub.cfg"
+grep -Eq "^\s*linux\s+/vmlinuz-$kernel\s" "$mountroot/boot/grub/grub.cfg"
+mkdir -p "$mountroot/boot/efi/m1n1"
+# In the C locale t6040-j616s-tether.dtb sorts before t6040-j616s.dtb, and aura
+# boots the last tree of a board, so the board's main tree has to come last.
+LC_ALL=C chroot "$mountroot" update-aura /boot/efi/m1n1/boot.bin
+monitor_free=false
+if [[ -e $mountroot/usr/share/aura/monitor-free ]]; then monitor_free=true; fi
+
+# Built from the given repository; the installed system follows the channel's
+# feed. Nothing the build used stays: its settings, packages and sources.
+cat > "$mountroot/etc/portage/binrepos.conf/aurora.conf" <<EOF
+# Aurora's signed binary packages for this installation's channel ($channel).
+[aurora]
+priority = 10
+sync-uri = $feed
+verify-signature = true
+EOF
+sed -i '/^source \/etc\/portage\/make.conf.aurora-build$/d' "$mountroot/etc/portage/make.conf"
+sed -i -e :a -e '/^\n*$/{$d;N;ba' -e '}' "$mountroot/etc/portage/make.conf"
+rm -f "$mountroot/etc/portage/make.conf.aurora-build"
+for path in var/tmp/portage var/cache/binhost var/cache/binpkgs var/cache/distfiles; do
+  umount "$mountroot/$path"
+done
+# The first boot must find nothing left to change. A unit the image keeps off
+# although a preset enables it needs a line in aurora-boot's 80-aurora-image.preset.
+presets=$(chroot "$mountroot" systemctl preset-all --preset-mode=enable-only 2>&1) || { printf '%s\n' "$presets" >&2; exit 1; }
+if grep -E '^(Created symlink|Removed) ' <<<"$presets" >&2; then
+  echo 'Units differ from their presets; the first boot would change them' >&2
+  exit 1
+fi
+# Nor may a unit be on against its preset: one the image keeps on needs a line
+# in 81-aurora-image-enable.preset. (finalize-image checks the same.)
+against=$(chroot "$mountroot" systemctl list-unit-files --no-legend --no-pager |
+  awk '($2 == "enabled" && $3 == "disabled") || ($2 == "disabled" && $3 == "enabled")')
+if [[ -n $against ]]; then
+  printf '%s\n' "$against" >&2
+  echo 'Units are enabled or disabled against their presets' >&2
+  exit 1
+fi
+# Every image ships the basics; a build that lacks one fails here instead of
+# on a Mac.
+python3 "$root/scripts/check-basics.py" --profile "$desktop" --root "$mountroot"
+btrfs filesystem sync "$mountroot"
+sync
+for path in dev proc sys run boot/efi boot ''; do
+  if mountpoint -q "$mountroot${path:+/$path}"; then umount -R "$mountroot${path:+/$path}"; fi
+done
+losetup -d "$loop"
+udevadm settle 2>/dev/null || true
+for _ in $(seq 50); do
+  [[ -z $(losetup -j "$image") ]] && break
+  sleep 0.1
+done
+if [[ -n $(losetup -j "$image") ]]; then
+  echo "Loop device for $image failed to detach: $(losetup -j "$image")" >&2
+  exit 1
+fi
+loop=''
+
+# The shared finalizer and debian-aurora's CTXR Stage 2 helper, from their
+# pins in sources.json (or a local aurora-platform checkout while the pin
+# predates its Gentoo support: AURORA_PLATFORM_SOURCE).
+python3 "$root/scripts/fetch-pin.py" debian-aurora --output "$root/out/pins" >/dev/null
+packaging=$(echo "$root"/out/pins/debian-aurora-*)
+finalizer=${AURORA_PLATFORM_SOURCE:-}
+if [[ -z $finalizer ]]; then
+  finalizer=$(python3 "$root/scripts/fetch-pin.py" aurora-firstboot --output "$root/out/pins")
+  # Until the pin carries aurora-platform's Gentoo support, the finalizer is
+  # aurora-platform main with that change applied (scripts/fetch-finalizer).
+  if ! grep -q 'gentoo-kde|gentoo-gnome|gentoo-minimal' "$finalizer/images/finalize-image"; then
+    finalizer=$(bash "$root/scripts/fetch-finalizer")
+  fi
+fi
+grep -q 'gentoo-kde|gentoo-gnome|gentoo-minimal' "$finalizer/images/finalize-image" ||
+  { echo "build-image: $finalizer/images/finalize-image does not know the gentoo-* profiles" >&2; exit 1; }
+bash "$finalizer/images/finalize-image" "$image" "$profile" "$root/out/$profile-installer"
+# aurora-initrd-root needs util-linux's lsblk (and a full awk) in the initrd:
+# no busybox applet may stand in for them.
+if grep -q -- ' -> busybox$' "$root/out/$profile-installer/initramfs-inventory.txt"; then
+  echo "the initrd contains busybox applets" >&2; exit 1
+fi
+# The display chain and the external DCPs' PHYs and PD controllers
+# (91aurora-early-kms): dracut leaves out a module it cannot find without a
+# word, and a Mac that boots this initrd slowly then has no display at all.
+for module in appledrm mux-apple-display-crossbar i2c-pasemi-platform tps6598x sn201202x \
+  phy-apple-atc phy-apple-t6040-usb2 atc-t6050-dp phy-apple-dptx; do
+  if ! grep -Eq -- "/${module}\.ko(\.(gz|xz|zst))?\$" "$root/out/$profile-installer/initramfs-inventory.txt"; then
+    echo "the initrd lacks $module.ko" >&2; exit 1
+  fi
+done
+# A Stage 1 with the CTXR window chainloads these, on Mach-O Macs.
+if $monitor_free; then
+  python3 "$packaging/scripts/prepare-ctxr-stage2.py" "$root/out/$profile-installer/esp/m1n1"
+fi
+# GRUB finds /boot by UUID on the startup disk only, in the files the
+# installer writes; also verify the sealed root filesystem image itself.
+python3 "$root/scripts/check-basics.py" --profile "$desktop" --esp "$root/out/$profile-installer/esp" \
+  --boot-image "$root/out/$profile-installer/boot.img" --boot-uuid "$boot_uuid"
+btrfs check --readonly "$root/out/$profile-installer/root.img"
+mount -o ro,loop,subvol=root "$root/out/$profile-installer/root.img" "$verifyroot"
+python3 "$root/scripts/check-basics.py" --profile "$desktop" --root "$verifyroot"
+umount "$verifyroot"
+tar --sparse -C "$root/out/$profile-installer" -cf - . | zstd -T4 -3 -o "$root/out/$profile-filesystems.tar.zst"
+sha256sum "$root/out/$profile-filesystems.tar.zst" > "$root/out/$profile-filesystems.tar.zst.sha256"

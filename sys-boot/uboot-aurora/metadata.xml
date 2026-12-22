@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Aurora Silicon's common Apple Silicon U-Boot, including the MacBook Neo MTP handoff. update-aura combines it with aura and the kernel's device trees into Stage 2; a new U-Boot reaches Stage 2 through aura's trial boot.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/u-boot</remote-id>
+	</upstream>
+</pkgmetadata>

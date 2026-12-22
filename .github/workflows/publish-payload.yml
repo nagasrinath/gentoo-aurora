@@ -1,0 +1,37 @@
+name: Publish signed installer payload
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        type: choice
+        options: [gentoo-minimal, gentoo-kde, gentoo-gnome]
+        default: gentoo-minimal
+      image-run:
+        description: Successful Gentoo Aurora images workflow run ID (main branch)
+        required: true
+      delivery-revision:
+        description: Optional authenticated delivery revision (stage1b23)
+        type: string
+        default: ''
+permissions:
+  contents: write
+  actions: read
+  id-token: write
+  attestations: write
+jobs:
+  delivery:
+    # The reusable workflow seals gentoo-* payloads only from the
+    # aurora-distributions commit that adds gentoo-aurora as a producer (its
+    # build-payload.yml profile and repository maps). This pin is
+    # debian-aurora's until that commit is merged; move it to the merge
+    # commit then, as debian-aurora pinned aurora-distributions#82's.
+    uses: aurora-silicon/aurora-distributions/.github/workflows/build-payload.yml@4a234267e3c317d0172a27368cc2161e819a4151
+    with:
+      profile: ${{ inputs.profile }}
+      image-run: ${{ inputs.image-run }}
+      delivery-revision: ${{ inputs.delivery-revision }}
+      edge-train-revision: ''
+    # The catalog key comes from this repository's catalog-signing
+    # environment, which the reusable workflow's signing job runs in.
+    secrets:
+      INSTALLER_CATALOG_SIGNING_KEY: ${{ secrets.INSTALLER_CATALOG_SIGNING_KEY }}

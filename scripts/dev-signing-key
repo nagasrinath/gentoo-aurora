@@ -1,0 +1,24 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Create a local signing key for development binary packages, once.
+#
+#   scripts/dev-signing-key
+#
+# The key lives in cache/dev-signing/gnupg and is never committed. Its public
+# half is written to cache/dev-signing/aurora-gentoo-development.asc and to
+# sec-keys/openpgp-keys-aurora/files/development.asc (ignored by git), so a
+# local image trusts the packages scripts/build-package signs with it. An
+# image built this way is for local testing only: scripts/sign-binhost
+# --production refuses packages signed with it.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+home=$root/cache/dev-signing/gnupg
+public=$root/cache/dev-signing/aurora-gentoo-development.asc
+if [[ ! -s $public ]]; then
+  install -d -m 0700 "$home"
+  GNUPGHOME=$home gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
+    'Aurora Gentoo development binary packages (local only) <noreply@aurorasilicon.org>' rsa4096 sign 1y
+  GNUPGHOME=$home gpg --batch --armor --export > "$public"
+fi
+install -m 0644 "$public" "$root/sec-keys/openpgp-keys-aurora/files/development.asc"
+GNUPGHOME=$home gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }'

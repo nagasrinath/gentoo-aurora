@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>LZFSE is Apple's Lempel-Ziv style compressor. aurora-speaker-upgrade and the vendor firmware tools read LZFSE-compressed data from the Mac's own macOS restore images with it.</longdescription>
+	<upstream>
+		<remote-id type="github">lzfse/lzfse</remote-id>
+	</upstream>
+</pkgmetadata>

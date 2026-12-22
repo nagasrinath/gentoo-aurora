@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Bankstown is a barebones, fast LV2 bass enhancement plugin. Aurora's PipeWire DSP profiles (aurora-audio) use it for the built-in speakers' psychoacoustic bass.</longdescription>
+	<upstream>
+		<remote-id type="github">chadmed/bankstown</remote-id>
+	</upstream>
+</pkgmetadata>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>aura, the bootloader, draws the Aurora logo centred on a black screen and U-Boot leaves it there. This Plymouth theme draws the same image at the same size and place on every panel, so the logo stays still from power-on until the login screen, with the spinner below it and the spinner theme's watermark at the bottom. Before plymouthd starts, /usr/libexec/aurora-plymouth reads the boot panel's geometry from the live device tree; a dracut module runs it in the initramfs.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/debian-aurora</remote-id>
+	</upstream>
+</pkgmetadata>

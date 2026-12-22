@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Triforce is a minimum variance distortionless response adaptive beamformer for microphone arrays, as an LV2 plugin. Aurora's PipeWire DSP profiles (aurora-audio) use it for the built-in microphone arrays of Apple Silicon Macs.</longdescription>
+	<upstream>
+		<remote-id type="github">chadmed/triforce</remote-id>
+	</upstream>
+</pkgmetadata>

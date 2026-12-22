@@ -1,0 +1,151 @@
+name: Gentoo Aurora candidate images
+# Builds every profile's packages and image from this commit, signed with a
+# key made for the run: candidates for testing, never published. Published
+# images come from packages.yml (production key) and images.yml.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'tests/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: candidate-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # The builders run as root in a container; the checkout belongs to the runner.
+  BUILDER: |
+    apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends btrfs-progs \
+      ca-certificates curl dosfstools e2fsprogs fdisk git gnupg gpgv mount patch python3 udev \
+      util-linux xz-utils zstd >/dev/null
+    git config --global --add safe.directory '*'
+jobs:
+  base-packages:
+    # Every Aurora package, the kernel and Mesa included, on the minimal
+    # profile, and the run's signing key.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Make room on the runner
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache /usr/local/.ghcup || true
+          df -h /
+      - name: Build the minimal profile's packages
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged -v "$PWD:/src" -w /src -e BUILDER debian:testing bash -euo pipefail -c '
+            eval "$BUILDER"
+            scripts/dev-signing-key
+            scripts/build-package --profile minimal sys-apps/aurora-meta
+          ' 2>&1 | tee packages-minimal.log
+          sudo tar -cf candidate-minimal.tar out/binpkgs cache/dev-signing
+          df -h /
+      # The run's key is made for these candidates only; it signs nothing else.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: candidate-minimal
+          compression-level: 0
+          path: |
+            packages-minimal.log
+            candidate-minimal.tar
+          retention-days: 5
+  desktop-packages:
+    needs: base-packages
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [kde, gnome]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Make room on the runner
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache /usr/local/.ghcup || true
+          df -h /
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: candidate-minimal
+      # The base packages are offered to this profile's build root; what its
+      # flags need differently (Mesa with X, the desktop's first-boot pieces)
+      # is built here, signed with the same key.
+      - name: Build the ${{ matrix.profile }} profile's packages
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          sudo tar -xf candidate-minimal.tar
+          docker run --rm --privileged -v "$PWD:/src" -w /src -e BUILDER -e PROFILE debian:testing bash -euo pipefail -c '
+            eval "$BUILDER"
+            scripts/dev-signing-key
+            scripts/build-package --profile "$PROFILE" sys-apps/aurora-meta
+          ' 2>&1 | tee "packages-$PROFILE.log"
+          sudo tar -cf "candidate-$PROFILE.tar" out/binpkgs cache/dev-signing
+          df -h /
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: candidate-${{ matrix.profile }}
+          compression-level: 0
+          path: |
+            packages-${{ matrix.profile }}.log
+            candidate-${{ matrix.profile }}.tar
+          retention-days: 5
+  images:
+    needs: [base-packages, desktop-packages]
+    if: ${{ !cancelled() && needs.base-packages.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [minimal, kde, gnome]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          # build-image clones this repository into the image at this commit.
+          fetch-depth: 0
+      - name: Make room on the runner
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache /usr/local/.ghcup || true
+          df -h /
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: candidate-${{ matrix.profile }}
+      - name: Build and seal gentoo-${{ matrix.profile }}
+        env:
+          PROFILE: gentoo-${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          sudo tar -xf "candidate-${{ matrix.profile }}.tar"
+          docker run --rm --privileged --ipc=host -v /dev:/dev -v /run/udev:/run/udev:ro -v "$PWD:/src" -w /src \
+            -e BUILDER -e PROFILE debian:testing bash -euo pipefail -c '
+              eval "$BUILDER"
+              AURORA_BINHOST_KEY=$PWD/cache/dev-signing/aurora-gentoo-development.asc \
+                bash scripts/build-image "$PROFILE" out/binpkgs testing
+            ' 2>&1 | tee image-build.log
+          df -h /
+      # The same layout images.yml uploads, so the candidate can go through
+      # installer-test-inputs and aurora-distributions' payload tools.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: gentoo-${{ matrix.profile }}-candidate
+          compression-level: 0
+          path: |
+            image-build.log
+            out/*-filesystems.tar.zst*
+            out/*-installer/image.json
+            out/*-installer/packages.txt
+          retention-days: 7

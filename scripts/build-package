@@ -1,0 +1,169 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Build Aurora's binary packages in a clean Gentoo build root.
+#
+#   scripts/build-package [--profile minimal|kde|gnome] [--output DIR] ATOM...
+#   scripts/build-package [--profile ...] [--output DIR] --all
+#
+# The build root is the stage3 and repository snapshot images/base.json pins
+# (scripts/fetch-base.py), kept in cache/buildroot/<profile>, with this
+# repository mounted read-only as the aurora repository and the profile
+# aurora:aurora/<profile>. Gentoo's dependencies come from Gentoo's signed
+# binary package host where it has them. Every package the build compiles
+# (each ATOM from source, anything of ours it needs, and the Gentoo packages
+# whose profile flags Gentoo's host does not build) is signed and copied to
+# DIR (default out/binpkgs, or $AURORA_PACKAGES_DIR), a binary package
+# repository with its Packages index, which scripts/build-image installs
+# from. The build root keeps its own copies, which later builds of the same
+# profile reuse.
+#
+# Packages are signed with the key in $AURORA_SIGNING_GNUPGHOME (default
+# scripts/dev-signing-key's development key). Requires root on native
+# AArch64 Linux; the build root is disposable.
+set -euo pipefail
+trap 'status=$?; echo "build-package failed ($status) at line $LINENO: $BASH_COMMAND" >&2; exit "$status"' ERR
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+profile=minimal
+output=${AURORA_PACKAGES_DIR:-$root/out/binpkgs}
+all=false
+atoms=()
+while (( $# )); do
+  case $1 in
+    --profile) profile=${2:?}; shift 2;;
+    --output) output=${2:?}; shift 2;;
+    --all) all=true; shift;;
+    -*) echo "build-package: unknown option $1" >&2; exit 2;;
+    *) atoms+=("$1"); shift;;
+  esac
+done
+[[ $profile =~ ^(minimal|kde|gnome)$ ]]
+[[ $(id -u) == 0 && $(uname -m) == aarch64 ]]
+if $all; then
+  mapfile -t atoms < <(cd "$root" && for ebuild in */*/*.ebuild; do dirname "$ebuild"; done | sort -u)
+fi
+(( ${#atoms[@]} ))
+signing=${AURORA_SIGNING_GNUPGHOME:-$root/cache/dev-signing/gnupg}
+[[ -d $signing ]] || { echo "build-package: no signing key in $signing (run scripts/dev-signing-key)" >&2; exit 1; }
+fingerprint=$(GNUPGHOME=$signing gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+[[ $fingerprint =~ ^[0-9A-F]{40}$ ]]
+
+base=$(python3 "$root/scripts/fetch-base.py" "gentoo-$profile")
+stage3=$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["stage3"][sys.argv[2]])' "$base" "gentoo-$profile")
+snapshot=$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["snapshot"])' "$base")
+gentoo_binhost=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["binhost"])' "$root/images/base.json")
+buildroot=$root/cache/buildroot/$profile
+stamp=$(basename "$stage3")/$(basename "$snapshot")
+if [[ ! -f $buildroot/.aurora-base || $(<"$buildroot/.aurora-base") != "$stamp" ]]; then
+  rm -rf "$buildroot"
+  mkdir -p "$buildroot"
+  # /dev is bind-mounted from the host; its nodes in the archive are not needed.
+  tar --numeric-owner --xattrs-include='*.*' --exclude='./dev/*' -xpf "$stage3" -C "$buildroot"
+  install -d "$buildroot/var/db/repos/gentoo" "$buildroot/var/db/repos/aurora"
+  tar -xJf "$snapshot" --strip-components=1 -C "$buildroot/var/db/repos/gentoo"
+  printf '%s\n' "$stamp" > "$buildroot/.aurora-base"
+fi
+mkdir -p "$output" "$root/cache/distfiles"
+mounts=()
+cleanup() {
+  local status=$?
+  trap - EXIT
+  local index
+  for (( index=${#mounts[@]} - 1; index >= 0; index-- )); do
+    umount -R "${mounts[index]}" 2>/dev/null || umount -l "${mounts[index]}" 2>/dev/null || true
+  done
+  exit "$status"
+}
+trap cleanup EXIT
+bind() {
+  install -d "$buildroot$2"
+  mount --rbind "$1" "$buildroot$2"
+  mount --make-rslave "$buildroot$2"
+  mounts+=("$buildroot$2")
+}
+bind /dev /dev
+bind /sys /sys
+mount -t proc proc "$buildroot/proc"; mounts+=("$buildroot/proc")
+mount -t tmpfs tmpfs "$buildroot/run"; mounts+=("$buildroot/run")
+# Portage serializes gpg signing with a lock in /run/lock.
+install -d "$buildroot/run/lock"
+bind "$root" /var/db/repos/aurora
+mount -o remount,bind,ro "$buildroot/var/db/repos/aurora"
+bind "$root/cache/distfiles" /var/cache/distfiles
+bind "$output" /var/cache/aurora-binhost
+bind "$signing" /var/lib/aurora-signing/gnupg
+rm -f "$buildroot/etc/resolv.conf"
+cp -L /etc/resolv.conf "$buildroot/etc/resolv.conf"
+
+ln -sfn ../../var/db/repos/aurora/profiles/aurora/$profile "$buildroot/etc/portage/make.profile"
+install -d "$buildroot/etc/portage/repos.conf" "$buildroot/etc/portage/binrepos.conf"
+# The build root never syncs: both repositories are pinned.
+printf '[DEFAULT]\nmain-repo = gentoo\n\n[gentoo]\nlocation = /var/db/repos/gentoo\nsync-type = rsync\nsync-uri = rsync://rsync.gentoo.org/gentoo-portage\nauto-sync = no\n\n[aurora]\nlocation = /var/db/repos/aurora\nauto-sync = no\n' \
+  > "$buildroot/etc/portage/repos.conf/repos.conf"
+rm -f "$buildroot"/etc/portage/repos.conf/{gentoo,aurora}.conf
+printf '[gentoobinhost]\npriority = 1\nsync-uri = %s\nverify-signature = true\n' \
+  "$gentoo_binhost" > "$buildroot/etc/portage/binrepos.conf/binrepos.conf"
+rm -f "$buildroot"/etc/portage/binrepos.conf/gentoo.conf "$buildroot"/etc/portage/binrepos.conf/gentoobinhost.conf
+cat > "$buildroot/etc/portage/make.conf" <<EOF
+COMMON_FLAGS="-O2 -pipe"
+CFLAGS="\${COMMON_FLAGS}"
+CXXFLAGS="\${COMMON_FLAGS}"
+FCFLAGS="\${COMMON_FLAGS}"
+FFLAGS="\${COMMON_FLAGS}"
+CHOST="aarch64-unknown-linux-gnu"
+LC_MESSAGES=C.UTF-8
+MAKEOPTS="-j$(nproc)"
+FEATURES="getbinpkg binpkg-request-signature buildpkg binpkg-signing binpkg-multi-instance"
+BINPKG_FORMAT="gpkg"
+BINPKG_GPG_SIGNING_GPG_HOME="/var/lib/aurora-signing/gnupg"
+BINPKG_GPG_SIGNING_KEY="0x$fingerprint"
+EMERGE_DEFAULT_OPTS="--binpkg-respect-use=y --quiet-build=y"
+ACCEPT_LICENSE="-* @FREE @BINARY-REDISTRIBUTABLE"
+EOF
+# Portage checks Gentoo's packages with getuto's keyring, and ours with the
+# signing key, certified there.
+[[ -f $buildroot/etc/portage/gnupg/pass ]] || chroot "$buildroot" getuto
+GNUPGHOME=$signing gpg --batch --armor --export "$fingerprint" > "$buildroot/tmp/aurora-signing.asc"
+# As getuto does for Gentoo's keys: certify with the local key, update the
+# trust database, and leave it readable for the portage user that verifies.
+chroot "$buildroot" /bin/bash -euc "
+  export GNUPGHOME=/etc/portage/gnupg
+  gpg --batch --quiet --import /tmp/aurora-signing.asc
+  gpg --batch --yes --no-tty --pinentry-mode loopback --passphrase-file /etc/portage/gnupg/pass \\
+    --quick-lsign-key $fingerprint
+  gpg --batch --check-trustdb
+  chmod ugo+r /etc/portage/gnupg/trustdb.gpg
+  gpgconf --kill all"
+rm -f "$buildroot/tmp/aurora-signing.asc"
+
+# Packages already in DIR (an earlier build, or another profile's, signed
+# with the same key) are offered to this build root too, so a build for one
+# profile reuses what a build for another compiled.
+reused=0
+while IFS= read -r -d '' path; do
+  relative=${path#"$output"/}
+  if [[ ! -f $buildroot/var/cache/binpkgs/$relative ]]; then
+    install -D -m 0644 "$path" "$buildroot/var/cache/binpkgs/$relative"
+    reused=$((reused + 1))
+  fi
+done < <(find "$output" -name '*.gpkg.tar' -print0)
+if (( reused )); then
+  chroot "$buildroot" emaint binhost --fix >/dev/null
+  echo "build-package: offering $reused packages from $output"
+fi
+
+# Each atom from source; everything else from a binary package when one
+# matches.
+chroot "$buildroot" emerge --oneshot --usepkg --getbinpkg --update --newuse \
+  --usepkg-exclude "${atoms[*]}" "${atoms[@]}"
+
+# Every package this build root compiled, signed with the same key: Aurora's
+# own, and the Gentoo packages the Aurora profiles need with flags Gentoo's
+# binary package host does not build (systemd with cryptsetup and polkit on
+# minimal, for one). Packages downloaded from Gentoo's host are not
+# repackaged: Portage keeps those in /var/cache/binhost, not in PKGDIR.
+while IFS= read -r -d '' path; do
+  relative=${path#"$buildroot"/var/cache/binpkgs/}
+  [[ -f $output/$relative ]] || install -D -m 0644 "$path" "$output/$relative"
+done < <(find "$buildroot/var/cache/binpkgs" -name '*.gpkg.tar' -print0)
+chroot "$buildroot" env PKGDIR=/var/cache/aurora-binhost emaint binhost --fix >/dev/null
+echo "Aurora binary packages: $output"

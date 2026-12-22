@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>GNOME Initial Setup, which GDM runs while no user exists: at the first boot of an Aurora GNOME installation it creates the owner account (AccountsService adds the administrator to wheel), whose password then also protects the disk (aurora-platform).</longdescription>
+	<use>
+		<flag name="ibus">Offer IBus input methods on the keyboard page through <pkg>app-i18n/ibus</pkg></flag>
+		<flag name="webkit">Show privacy policies with <pkg>net-libs/webkit-gtk</pkg></flag>
+	</use>
+	<upstream>
+		<remote-id type="gnome-gitlab">GNOME/gnome-initial-setup</remote-id>
+	</upstream>
+</pkgmetadata>

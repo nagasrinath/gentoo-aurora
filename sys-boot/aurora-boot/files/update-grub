@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# grub-mkconfig, followed by Aurora's GRUB hardening: a regenerated grub.cfg
+# loses the lookups aurora-harden-grub confines to the startup disk. Kernel
+# installations run the same through installkernel (95-aurora-grub.install).
+set -e
+grub-mkconfig -o /boot/grub/grub.cfg "$@"
+# Only on an installed Aurora system: an image build generates grub.cfg
+# before finalize-image hardens GRUB itself and writes image-format.
+if [ -x /usr/lib/aurora/aurora-harden-grub ] && [ -f /usr/lib/aurora/image-format ] && mountpoint -q /boot/efi; then
+	/usr/lib/aurora/aurora-harden-grub --flavor arch ||
+		echo "update-grub: aurora-harden-grub failed; GRUB may search other disks at the next boot" >&2
+fi

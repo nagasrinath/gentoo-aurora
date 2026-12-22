@@ -1,0 +1,20 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Print an aurora-platform tree whose images/finalize-image knows the gentoo-*
+# profiles: the aurora-platform-gentoo pin in sources.json with
+# images/aurora-platform-gentoo.patch applied (aurora-platform's Gentoo
+# support, until it is merged and the aurora-firstboot pin includes it).
+#
+#   AURORA_PLATFORM_SOURCE=$(scripts/fetch-finalizer) scripts/build-image ...
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+pristine=$(python3 "$root/scripts/fetch-pin.py" aurora-platform-gentoo --output "$root/out/pins")
+patched=$root/out/pins/aurora-platform-gentoo
+if [[ ! -f $patched/.aurora-patched ]]; then
+  rm -rf "$patched"
+  cp -a "$pristine" "$patched"
+  patch -d "$patched" -p1 --batch --fuzz=0 --quiet < "$root/images/aurora-platform-gentoo.patch"
+  touch "$patched/.aurora-patched"
+fi
+grep -q 'gentoo-kde|gentoo-gnome|gentoo-minimal' "$patched/images/finalize-image"
+echo "$patched"

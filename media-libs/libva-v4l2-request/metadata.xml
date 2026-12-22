@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>A VA-API driver for stateless V4L2 Request API decoders (AVD) and stateful V4L2 M2M encoders (AVE), from Aurora's fork carrying Apple Silicon support. It is installed as v4l2_request and as the VA-API driver of the AGX render node (aurora, aurora-agx), so libva selects it without configuration, and sets GST_VA_ALL_DRIVERS=1 so GStreamer's va plugin accepts it. It installs no LIBVA_DRIVER_NAME override.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/libva-v4l2_request</remote-id>
+	</upstream>
+</pkgmetadata>

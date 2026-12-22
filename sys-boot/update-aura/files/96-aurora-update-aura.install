@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# installkernel plugin (traditional layout), after GRUB's: once a kernel is
+# installed, refresh Stage 2 from the installed kernels, as debian-aurora's
+# /etc/kernel/postinst.d/zz-aurora-update-aura does.
+#
+#   96-aurora-update-aura.install KERNEL_VERSION KERNEL_IMAGE
+#
+# A refusal keeps the last complete Stage 2 and says why; it does not fail
+# the kernel installation.
+[ "$(uname -m)" = aarch64 ] || exit 0
+/usr/bin/update-aura || echo "update-aura did not update Stage 2; the previous Stage 2 is kept" >&2
+exit 0

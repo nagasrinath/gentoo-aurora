@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Peripherals that need the Mac's own firmware (the always-on processor, the MT7932 Wi-Fi and Bluetooth, DockChannel keyboards) are kept from loading until the initrd has extracted that firmware from the EFI system partition; a dracut module and a boot service then load them explicitly.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/debian-aurora</remote-id>
+	</upstream>
+</pkgmetadata>

@@ -1,0 +1,37 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Sign a binary package repository again with one key and rebuild its index.
+#
+#   scripts/sign-binhost [--production] DIR
+#
+# Every gpkg in DIR (scripts/build-package output) gets a new signature by
+# the secret key in $GNUPGHOME, replacing the candidate signature the build
+# made, and the Packages index is rebuilt. With --production the key must be
+# the one keys/aurora-gentoo-binhost.asc publishes, and the repository may
+# hold no development key (candidate-key.asc, scripts/dev-signing-key's).
+# Runs where Portage is installed (gpkg-sign, emaint).
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+production=false
+if [[ ${1:-} == --production ]]; then production=true; shift; fi
+repository=$(realpath "${1:?binary package repository required}")
+[[ -d $repository ]]
+: "${GNUPGHOME:?GNUPGHOME must hold the signing key}"
+fingerprint=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+[[ $fingerprint =~ ^[0-9A-F]{40}$ ]]
+if $production; then
+  published=$root/keys/aurora-gentoo-binhost.asc
+  [[ -s $published ]] || { echo "sign-binhost: $published is missing" >&2; exit 1; }
+  [[ $(gpg --batch --with-colons --show-keys "$published" | awk -F: '$1 == "fpr" { print $10; exit }') == "$fingerprint" ]] ||
+    { echo "sign-binhost: the key in GNUPGHOME is not the published production key" >&2; exit 1; }
+  rm -f "$repository/candidate-key.asc"
+fi
+export BINPKG_GPG_SIGNING_GPG_HOME=$GNUPGHOME BINPKG_GPG_SIGNING_KEY=0x$fingerprint
+count=0
+while IFS= read -r -d '' package; do
+  gpkg-sign --allow-unsigned "$package" >/dev/null
+  count=$((count + 1))
+done < <(find "$repository" -name '*.gpkg.tar' -print0)
+(( count ))
+PKGDIR=$repository emaint binhost --fix >/dev/null
+echo "Signed $count packages in $repository with $fingerprint"

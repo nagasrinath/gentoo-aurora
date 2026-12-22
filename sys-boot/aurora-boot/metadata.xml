@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>The initrd Aurora boots with (Apple hardware modules and the Mac's vendor firmware, the USB4 router, the display chain and early KMS, encrypted root unlock), GRUB settings that keep the boot logo on screen, the installkernel plugin that keeps GRUB's lookups on the startup disk, and the unit presets an Aurora image is built in.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/gentoo-aurora</remote-id>
+	</upstream>
+</pkgmetadata>

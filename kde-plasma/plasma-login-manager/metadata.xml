@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Plasma Login Manager, KDE's display manager, whose greeter runs on KWin Wayland at the display's scale: the KDE display manager of every Aurora installation. Gentoo's arm64 Plasma is 6.7; this is the 6.7 release of Gentoo's own ebuild.</longdescription>
+	<upstream>
+		<remote-id type="kde-invent">plasma/plasma-login-manager</remote-id>
+	</upstream>
+</pkgmetadata>

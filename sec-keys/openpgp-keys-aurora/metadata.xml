@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>The OpenPGP key Aurora's signed binary packages are checked with, and the trust Portage needs to accept them: on installation the key is imported into Portage's binary package keyring (/etc/portage/gnupg) and certified with its local key, as getuto does for Gentoo's release keys.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/gentoo-aurora</remote-id>
+	</upstream>
+</pkgmetadata>

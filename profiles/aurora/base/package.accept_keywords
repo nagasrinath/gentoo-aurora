@@ -1,0 +1,11 @@
+# Packages Aurora installs that Gentoo keywords for testing on arm64 only.
+games-util/gamemode ~arm64
+acct-group/gamemode ~arm64
+# Aurora's LSP plugins rebuild (Gentoo keywords lsp-plugins ~arm64 only).
+media-libs/lsp-plugins ~arm64
+# USB4 and Thunderbolt devices are authorized by bolt (alarm-aurora installs
+# it on every image).
+sys-apps/bolt ~arm64
+# Plasma Login Manager, Plasma Setup and GNOME Initial Setup need a newer
+# wayland-protocols than Gentoo keywords stable on arm64.
+dev-libs/wayland-protocols ~arm64

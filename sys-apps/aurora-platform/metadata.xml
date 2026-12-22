@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Aurora's shared first-boot integration: on an installed system's first boot the initrd converts the root file system to LUKS2 in place with a temporary key; the desktop's own setup (or a text wizard) then creates the owner account, whose password replaces that key. Also the CPU power budget for the power-saver profile, HDMI-CEC control, GameMode defaults and the signed unified kernel images of the Aurora secure boot path.</longdescription>
+	<use>
+		<flag name="cec">HDMI-CEC TV power, input switch and volume control on the built-in apple-dcp CEC adapter (aurora-cec)</flag>
+		<flag name="gamemode">GameMode defaults: games run on the performance cores with the schedutil governor (aurora-gamemode)</flag>
+		<flag name="secboot">Build, and sign with the owner's key when one exists, a unified kernel image for each installed kernel (aurora-secboot)</flag>
+	</use>
+	<upstream>
+		<remote-id type="github">aurora-silicon/aurora-platform</remote-id>
+	</upstream>
+</pkgmetadata>

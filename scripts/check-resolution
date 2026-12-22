@@ -1,0 +1,34 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Resolve each image's packages (images/packages.json) on its profile with
+# Portage, as scripts/build-image will: a keyword mask, a USE conflict or a
+# missing package fails here instead of hours into an image build.
+#
+#   scripts/check-resolution [PROFILE...]   (minimal, kde, gnome; default all)
+#
+# Runs on a Gentoo system (a gentoo/stage3 container in CI) whose repos.conf
+# names this repository as "aurora". It switches the system's profile and
+# restores it. pkgcheck cannot do this: pkgcore ignores the profiles'
+# package.accept_keywords, which Portage honours.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+profiles=("$@")
+(( ${#profiles[@]} )) || profiles=(minimal kde gnome)
+previous=$(readlink /etc/portage/make.profile)
+trap 'ln -sfn "$previous" /etc/portage/make.profile' EXIT
+status=0
+for profile in "${profiles[@]}"; do
+  [[ $profile =~ ^(minimal|kde|gnome)$ ]]
+  eselect profile set "aurora:aurora/$profile" >/dev/null
+  mapfile -t packages < <(python3 -c 'import json, sys
+lists = json.load(open(sys.argv[1]))
+print("\n".join(lists["common"] + lists[sys.argv[2]]))' "$root/images/packages.json" "$profile")
+  if output=$(emerge --pretend --quiet --update --deep --newuse --autounmask=n @world "${packages[@]}" 2>&1); then
+    echo "check-resolution: $profile: $(grep -c '^\[' <<<"$output") packages resolve"
+  else
+    printf '%s\n' "$output" | grep -vE '^\s*$|news item|eselect news' >&2
+    echo "check-resolution: $profile does not resolve" >&2
+    status=1
+  fi
+done
+exit "$status"

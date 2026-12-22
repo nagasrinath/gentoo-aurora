@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Proxies the Industrial I/O sensors of Apple Silicon Macs (the ambient light sensor, the lid angle) to D-Bus for the desktops, with Aurora's patch that reports the light sensor's correlated colour temperature as the ColorTemperature property (alarm-aurora's, fedora-aurora's and debian-aurora's patch).</longdescription>
+	<upstream>
+		<remote-id type="freedesktop-gitlab">hadess/iio-sensor-proxy</remote-id>
+	</upstream>
+</pkgmetadata>

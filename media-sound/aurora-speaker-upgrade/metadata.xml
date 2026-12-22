@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>This tool prepares speaker protection from the Mac's own tuning and switches to speakerguardd v2 only after the silent self-check passes. If the check fails, the speakers remain at the kernel's safe level. Aurora enables its boot service on fresh installations; installing the package does not start it.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/speakerguardd</remote-id>
+	</upstream>
+</pkgmetadata>

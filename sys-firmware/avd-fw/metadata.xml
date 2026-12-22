@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Open replacement firmware for the Cortex-M3 controller of the Apple Video Decoder in Apple Silicon Macs, generations v2 through v5, including the MacBook Neo transport. The kernel's AVD driver loads it from /usr/lib/firmware/apple; libva-v4l2-request then decodes video through it. It is built from source; no proprietary firmware is extracted or shipped.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/avd-fw</remote-id>
+	</upstream>
+</pkgmetadata>

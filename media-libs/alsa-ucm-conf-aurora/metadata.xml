@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Aurora Silicon's ALSA Use Case Manager profiles for the built-in audio of Apple Silicon Macs, including the MacBook Neo (J700), the AOP microphones and DisplayPort audio. Speaker output additionally requires Aurora's speaker protection, which media-libs/aurora-audio pulls in.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/alsa-ucm-conf-asahi</remote-id>
+	</upstream>
+</pkgmetadata>

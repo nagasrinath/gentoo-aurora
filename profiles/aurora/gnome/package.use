@@ -1,0 +1,3 @@
+# Dependencies of the GNOME installation's packages that Gentoo's GNOME
+# profile does not enable by itself.
+net-libs/ngtcp2 gnutls

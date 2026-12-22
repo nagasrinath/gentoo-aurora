@@ -1,0 +1,51 @@
+name: Gentoo Aurora checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  checks:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Unit tests, overlay pins and script syntax
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -v
+          python3 scripts/check-overlay.py
+          for file in scripts/*; do
+            [[ -f $file ]] && head -n 1 "$file" | grep -q bash || continue
+            bash -n "$file"
+          done
+      # pkgcheck reads the overlay as Gentoo does, against the pinned
+      # repository snapshot's master repository. pkgcore cannot parse the
+      # repository atoms in profiles/aurora/base/package.mask
+      # (media-libs/mesa::gentoo, which Portage honours; check-overlay.py
+      # checks that file) and ignores the profiles' package.accept_keywords,
+      # so its dependency checks are replaced by Portage's own resolution of
+      # each image (check-resolution). The repository's tooling directories
+      # are not categories.
+      - name: pkgcheck and Portage's resolution of each image
+        run: |
+          set -euo pipefail
+          snapshot=$(python3 -c 'import json; print(json.load(open("images/base.json"))["snapshot"]["url"])')
+          docker run --rm -v "$PWD:/var/db/repos/aurora:ro" gentoo/stage3:systemd bash -euo pipefail -c '
+            mkdir -p /var/db/repos/gentoo /etc/portage/repos.conf
+            curl -fsSL "$1" | tar -xJ --strip-components=1 -C /var/db/repos/gentoo
+            printf "[DEFAULT]\nmain-repo = gentoo\n\n[gentoo]\nlocation = /var/db/repos/gentoo\n\n[aurora]\nlocation = /var/db/repos/aurora\n" \
+              > /etc/portage/repos.conf/repos.conf
+            FEATURES="-ipc-sandbox -network-sandbox -pid-sandbox" emerge -q --getbinpkgonly dev-util/pkgcheck
+            cd /var/db/repos/aurora
+            pkgcheck scan --exit error \
+              --keywords=-ProfileError,-UnknownCategoryDirs,-NonsolvableDepsInDev,-NonsolvableDepsInStable \
+              --profiles aurora/minimal,aurora/kde,aurora/gnome
+            scripts/check-resolution
+          ' pkgcheck "$snapshot"

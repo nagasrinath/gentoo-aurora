@@ -1,0 +1,89 @@
+name: Gentoo Aurora packages
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Sign with the production key and publish a testing-YYYYMMDD.N binary package snapshot
+        type: boolean
+        default: false
+# Manual only: publication needs the production key (binhost-signing
+# environment), which only aurora-silicon/gentoo-aurora has. Every push builds
+# candidates instead (candidate.yml).
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  build:
+    # Native arm64: every package is built from this commit in a clean build
+    # root from the stage3 and repository snapshot images/base.json pins.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      # Every run signs with a key of its own: these packages are candidates.
+      # The publish job signs the set again with the production key.
+      - name: Build Aurora's binary packages for every profile
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged -v "$PWD:/src" -w /src debian:testing bash -euo pipefail -c '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates curl \
+              git gnupg gpgv mount python3 xz-utils zstd >/dev/null
+            scripts/dev-signing-key
+            for profile in minimal kde gnome; do
+              scripts/build-package --profile "$profile" --all
+            done
+          ' 2>&1 | tee packages-build.log
+          cp cache/dev-signing/aurora-gentoo-development.asc out/binpkgs/candidate-key.asc
+          tar -C out -cf gentoo-aurora-binpkgs.tar binpkgs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: gentoo-aurora-binpkgs
+          compression-level: 0
+          path: |
+            packages-build.log
+            gentoo-aurora-binpkgs.tar
+          retention-days: 14
+  publish:
+    needs: build
+    if: inputs.publish && github.repository == 'aurora-silicon/gentoo-aurora' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    environment: binhost-signing
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: gentoo-aurora-binpkgs
+      # The production key's secret half exists only in this environment.
+      - name: Sign with the production key and index
+        env:
+          SIGNING_KEY: ${{ secrets.GENTOO_BINHOST_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n $SIGNING_KEY ]]
+          tar -xf gentoo-aurora-binpkgs.tar
+          export GNUPGHOME=$(mktemp -d)
+          gpg --batch --import <<<"$SIGNING_KEY"
+          docker run --rm -e GNUPGHOME=/gnupg -v "$GNUPGHOME:/gnupg" -v "$PWD:/src" -w /src gentoo/stage3:systemd \
+            scripts/sign-binhost --production binpkgs
+          tag=testing-$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}
+          tar -C . -cf gentoo-aurora-binhost.tar binpkgs
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: gentoo-aurora-binhost.tar
+      - name: Publish the snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" gentoo-aurora-binhost.tar --repo "$GITHUB_REPOSITORY" --prerelease --title "$TAG" --notes "Signed Gentoo Aurora binary packages built from $GITHUB_SHA."

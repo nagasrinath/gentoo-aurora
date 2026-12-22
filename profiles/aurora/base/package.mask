@@ -1,0 +1,21 @@
+# Aurora's Mesa replaces Gentoo's: one Mesa build for every Aurora
+# distribution, with the asahi and Borealis drivers.
+media-libs/mesa::gentoo
+# Mesa's CL compilers come from the same Aurora pin as Mesa.
+dev-util/mesa_clc::gentoo
+
+# update-aura replaces asahi-scripts' update-m1n1 with Aurora's
+# trial-then-commit Stage 2 updater.
+sys-apps/asahi-scripts
+
+# Aurora's PipeWire, alsa-utils and LSP plugins carry the speaker stack's
+# patches (debian-aurora's, alarm-aurora's); a newer Gentoo version must
+# never replace them on an update. speakerguardd-v2 needs Aurora's PipeWire
+# (USE=aurora-speaker-graph), which Gentoo's can never provide.
+media-video/pipewire::gentoo
+media-sound/alsa-utils::gentoo
+media-libs/lsp-plugins::gentoo
+
+# Aurora's Plymouth carries the splash keyboard lifetime and DRM fixes the
+# Aurora theme needs (plymouth-theme-aurora).
+sys-boot/plymouth::gentoo

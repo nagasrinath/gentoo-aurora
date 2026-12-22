@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Aurora Silicon's PipeWire and WirePlumber DSP profiles (its asahi-audio fork) for the speakers and microphones of Apple Silicon Macs, including the MacBook Neo (J700). It installs no Asahi speaker graph: speakerguardd v2, which this package pulls in with aurora-speaker-upgrade, builds the speaker graph from the Mac's own tuning. Without a running protection daemon the kernel keeps the speakers at their safe level.</longdescription>
+	<upstream>
+		<remote-id type="github">aurora-silicon/asahi-audio</remote-id>
+	</upstream>
+</pkgmetadata>

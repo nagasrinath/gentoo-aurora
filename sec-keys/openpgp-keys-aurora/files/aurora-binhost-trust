@@ -1,0 +1,27 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Trust Aurora's binary package keys in Portage's keyring (/etc/portage/gnupg),
+# which getuto creates for Gentoo's binary packages: import each key in
+# /usr/share/openpgp-keys/aurora-gentoo/ and certify it with the keyring's
+# local key, so FEATURES=binpkg-request-signature accepts Aurora's packages.
+set -eu
+keys=/usr/share/openpgp-keys/aurora-gentoo
+export GNUPGHOME=${GNUPGHOME:-/etc/portage/gnupg}
+if [ ! -f "$GNUPGHOME/pass" ]; then
+	command -v getuto >/dev/null || { echo "aurora-binhost-trust: getuto is missing" >&2; exit 1; }
+	getuto
+fi
+for key in "$keys"/*.asc; do
+	[ -f "$key" ] || continue
+	gpg --batch --quiet --import "$key"
+	gpg --batch --with-colons --show-keys "$key" | awk -F: '$1 == "fpr" && !seen++ { print $10 }' |
+	while read -r fingerprint; do
+		gpg --batch --yes --quiet --no-tty --pinentry-mode loopback --passphrase-file "$GNUPGHOME/pass" \
+			--quick-lsign-key "$fingerprint"
+	done
+done
+# As getuto: update the trust database and leave it readable for the
+# portage user, which verifies binary packages.
+gpg --batch --check-trustdb
+chmod ugo+r "$GNUPGHOME/trustdb.gpg"
+gpgconf --kill all

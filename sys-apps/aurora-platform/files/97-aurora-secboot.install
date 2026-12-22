@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# installkernel plugin (traditional layout): build, and sign when the owner's
+# db key exists, the secure-path UKI of a kernel after dracut has made its
+# initrd; the same aurora-secboot hook as the kernel-install plugin, the
+# mkinitcpio post hook and debian-aurora's /etc/kernel/postinst.d hook. It
+# does nothing until /etc/aurora/secboot.conf exists.
+#
+#   97-aurora-secboot.install KERNEL_VERSION KERNEL_IMAGE
+version=$1
+image=${2:-/boot/vmlinuz-$version}
+[ -f /etc/aurora/secboot.conf ] && [ -n "$version" ] || exit 0
+exec /usr/bin/aurora-secboot hook add "$version" --image "/boot/vmlinuz-$version" \
+	--initrd "/boot/initramfs-$version.img"

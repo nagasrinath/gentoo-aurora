@@ -1,0 +1,3 @@
+# A console installation has no X server or Xwayland; libglvnd is built
+# without X here, so Mesa is too.
+media-libs/mesa -X

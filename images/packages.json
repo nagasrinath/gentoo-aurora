@@ -1,0 +1,21 @@
+{
+  "comment": "What each image installs besides @world: alarm-aurora's and debian-aurora's package lists with Gentoo's names. sys-apps/aurora-meta carries the hardware stack and each desktop's first-boot pieces.",
+  "common": [
+    "sys-apps/aurora-meta", "app-admin/sudo", "dev-vcs/git", "sys-fs/btrfs-progs", "sys-fs/dosfstools",
+    "sys-fs/cryptsetup", "net-misc/networkmanager", "net-wireless/bluez", "net-wireless/wireless-regdb",
+    "sys-kernel/linux-firmware", "net-misc/openssh", "sys-apps/bolt", "media-video/pipewire",
+    "app-portage/gentoolkit"
+  ],
+  "kde": [
+    "kde-plasma/plasma-meta", "kde-plasma/plasma-login-manager", "kde-plasma/plasma-workspace-wallpapers",
+    "kde-plasma/kinfocenter", "kde-apps/konsole", "kde-apps/dolphin", "kde-plasma/plasma-nm",
+    "kde-plasma/xdg-desktop-portal-kde", "kde-apps/kdialog", "www-client/firefox"
+  ],
+  "gnome": [
+    "gnome-base/gnome-light", "gnome-base/gdm", "gnome-base/nautilus", "gnome-extra/gnome-tweaks",
+    "gnome-extra/gnome-software", "gnome-extra/zenity", "gnome-base/gnome-control-center",
+    "gui-apps/gnome-console", "gnome-extra/gnome-system-monitor", "gnome-extra/gnome-calculator",
+    "app-editors/gnome-text-editor", "media-gfx/loupe", "x11-themes/gnome-backgrounds", "www-client/firefox"
+  ],
+  "minimal": []
+}

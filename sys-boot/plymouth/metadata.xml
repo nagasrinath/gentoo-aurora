@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="project">
+		<email>noreply@aurorasilicon.org</email>
+		<name>Aurora Silicon</name>
+	</maintainer>
+	<longdescription>Plymouth at the release alarm-aurora, debian-aurora and fedora-aurora build, with Aurora's carries: the console keymap wins over the default XKB keymap, no frame-buffer plugin for a DRM device plymouthd already drives, nonblocking terminal input, plymouth-start without waiting for the whole coldplug, the splash keyboard lifetime that Aurora's theme needs, SDR scanout after an HDR master, and damage-only DRM flushes.</longdescription>
+	<use>
+		<flag name="drm">Draw the splash through the DRM drivers (Apple's display controller on the Mac)</flag>
+		<flag name="pango">Print text on the splash screen and text prompts, e.g. for the disk password</flag>
+		<flag name="freetype">Build with freetype support (if enabled, used for encryption prompts)</flag>
+	</use>
+	<upstream>
+		<remote-id type="freedesktop-gitlab">plymouth/plymouth</remote-id>
+	</upstream>
+</pkgmetadata>

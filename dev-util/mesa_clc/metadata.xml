@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+  <maintainer type="project">
+    <email>noreply@aurorasilicon.org</email>
+    <name>Aurora Silicon</name>
+  </maintainer>
+  <upstream>
+    <remote-id type="cpe">cpe:/a:mesa3d:mesa</remote-id>
+    <remote-id type="freedesktop-gitlab">mesa/mesa</remote-id>
+    <remote-id type="github">aurora-silicon/mesa</remote-id>
+  </upstream>
+</pkgmetadata>

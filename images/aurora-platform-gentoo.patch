@@ -1,0 +1,231 @@
+diff --git a/.github/workflows/firstboot-qa.yml b/.github/workflows/firstboot-qa.yml
+index 76e9545..b947fd7 100644
+--- a/.github/workflows/firstboot-qa.yml
++++ b/.github/workflows/firstboot-qa.yml
+@@ -60,6 +60,9 @@ on:
+           - nixos-minimal
+           - ubuntu-gnome
+           - ubuntu-minimal
++          - gentoo-kde
++          - gentoo-gnome
++          - gentoo-minimal
+         default: debian-kde
+       repo:
+         description: Optional override repository
+diff --git a/README.md b/README.md
+index 8ff1dce..378055c 100644
+--- a/README.md
++++ b/README.md
+@@ -1,6 +1,6 @@
+ # Aurora first boot
+ 
+-Shared first-boot integration for Fedora Aurora Remix, Aurora ALARM, Aurora NixOS and "Aurora, based on Debian testing". This is distribution support code, separate from the native macOS installer. The native app records the encryption choice on the target EFI partition; Linux creates a separate owner account and password.
++Shared first-boot integration for Fedora Aurora Remix, Aurora ALARM, Aurora NixOS, "Aurora, based on Debian testing" and "Aurora, based on Gentoo". This is distribution support code, separate from the native macOS installer. The native app records the encryption choice on the target EFI partition; Linux creates a separate owner account and password.
+ 
+ The image contract uses a Btrfs root subvolume named `root`, an ext4 boot filesystem, and the EFI partition handed off by Aura in the device tree. `/etc/aurora/image-layout` contains only version 1, the root filesystem UUID, the boot filesystem UUID and the root subvolume. Image production supplies it and copies it into every initrd; installing this package alone does not arm conversion. A fresh image also supplies `/usr/lib/aurora/image-format` (`aurora-btrfs-v1`) and `/var/lib/aurora/firstboot/pending`.
+ 
+@@ -10,6 +10,8 @@ The encrypted root passes discards (TRIM) to the SSD, as Fedora's installer has
+ 
+ "Aurora, based on Debian testing" uses the dracut path with Debian's initrd name, `/boot/initrd.img-<kernel>`, and GRUB's Arch layout (`/boot/grub`, `/usr/lib/grub/arm64-efi`). Debian's maintainer scripts enable units without consulting presets and its systemd ships no `disable *` preset, so the image supplies one. `finalize-image` runs two checks: applying the presets in the enable-only mode the first boot uses must change nothing, and no unit may be enabled or disabled against its preset in `systemctl list-unit-files`. Debian has no `wheel` group; the image creates it, and `finalize-image` refuses an image without it.
+ 
++"Aurora, based on Gentoo" (gentoo-aurora) also uses the dracut path, with dracut's and installkernel's initrd name, `/boot/initramfs-<kernel>.img`, and GRUB's Arch layout. Gentoo's ebuilds enable no units and its systemd ships the `disable *` preset, as Arch's does; its images still name every unit they keep on in a preset, so `finalize-image` runs Debian's `list-unit-files` comparison for it too. The package list comes from Portage's installed-package database (category/name, version and repository), and the image's local Portage keyring key (`/etc/portage/gnupg`) is removed, so each installed Mac creates its own.
++
+ ## Desktop and text setup
+ 
+ On desktop images the owner account is created by the desktop's own graphical setup: Plasma Setup on KDE, GNOME Initial Setup on GNOME. The password chosen there also becomes the disk password; first boot asks for nothing else. `aurora-firstboot` runs before the desktop's setup, enables `sudo` for `wheel`, and arms one PAM hook per greeter (`plasmalogin`, `sddm`, `gdm-password`). A vendor-only PAM file (`/usr/lib/pam.d`, as Fedora 44 ships `plasmalogin`) gets a temporary `/etc/pam.d` copy carrying the hook. When the owner first signs in with a password, `aurora-password-hook` checks it with `unix_chkpwd` and hands it, in a root-only file under `/run`, to `aurora-disk-rekey.service`. That service enrolls it in key slot 1, proves it unlocks, destroys both copies of the temporary key and removes the hooks again. Plasma Setup signs the new owner in automatically once. While the disk still opens with its temporary key, a gate on the greeter's automatic login (`plasmalogin-autologin`, `sddm-autologin`) fails the owner's automatic login, so the greeter asks for the new password. GNOME Initial Setup signs the owner in with the password itself. A distribution whose PAM configuration is generated (NixOS) declares the same hooks itself and says so in `/etc/aurora/password-hooks`. Where neither is possible, the disk password is asked for on the text console.
+diff --git a/images/finalize-image b/images/finalize-image
+index c4771c9..21cb0a5 100755
+--- a/images/finalize-image
++++ b/images/finalize-image
+@@ -12,6 +12,9 @@ case $profile in
+   debian-kde|debian-gnome|debian-minimal) distribution=debian backend=dracut;;
+   # Ubuntu is packaged and booted as Debian is (dpkg, maintainer-script units, dracut's initrd.img-<kernel>).
+   ubuntu-gnome|ubuntu-minimal) distribution=ubuntu backend=dracut;;
++  # Gentoo boots as Debian does (dracut, GRUB with Arch's layout), with
++  # installkernel's initramfs-<kernel>.img and Portage's package database.
++  gentoo-kde|gentoo-gnome|gentoo-minimal) distribution=gentoo backend=dracut;;
+   *) echo 'Unsupported image finalizer profile' >&2; exit 2;;
+ esac
+ # END profile
+@@ -102,10 +105,15 @@ if [[ $backend == dracut ]]; then
+   else
+     # Debian's maintainer scripts enable units without consulting presets, and
+     # the first boot applies presets in enable-only mode, as checked here.
++    # Gentoo's ebuilds enable nothing and its systemd ships Arch's "disable *"
++    # 99-default.preset; its first boot applies presets the same way.
+     preset_mode=enable-only
+     # Debian's dracut names the image initrd.img-<kernel> (initrdname in its
+-    # 01-debian.conf); dracut's own default is initramfs-<kernel>.img.
+-    initrd=initrd.img-KERNEL
++    # 01-debian.conf); dracut's own default is initramfs-<kernel>.img, the
++    # name Gentoo's installkernel gives it too.
++    if [[ $distribution == debian || $distribution == ubuntu ]]; then
++      initrd=initrd.img-KERNEL
++    fi
+     # aurora-firstboot puts the owner in wheel, which Debian has only because
+     # the image creates it.
+     if ! chroot "$scratch/root" getent group wheel >/dev/null; then
+@@ -120,9 +128,11 @@ if [[ $backend == dracut ]]; then
+     echo 'Unit states differ from their presets; the first boot cannot apply them' >&2
+     exit 1
+   fi
+-  if [[ $distribution == debian || $distribution == ubuntu ]]; then
++  if [[ $distribution == debian || $distribution == ubuntu || $distribution == gentoo ]]; then
+     # Enable-only mode never reports a unit that is enabled against the
+     # image's "disable *" catch-all, such as one a maintainer script enabled.
++    # Gentoo images name every unit they keep on in a preset (gentoo-aurora's
++    # aurora-boot), so the same comparison holds for them.
+     # A full preset pass would, but it also drops the image's default.target
+     # link, which the first boot keeps. Compare each unit's state with its
+     # preset instead, which changes nothing.
+@@ -146,6 +156,12 @@ if [[ $backend == dracut ]]; then
+   if [[ $distribution == fedora ]]; then
+     chroot "$scratch/root" /bin/bash -s -- / < "$(dirname -- "${BASH_SOURCE[0]}")/label-fedora-rootfs"
+   fi
++  if [[ $distribution == gentoo ]]; then
++    # Each installed Mac creates its own local key for Portage's binary
++    # package keyring (getuto, then gentoo-aurora's aurora-binhost-trust at
++    # the first boot); only the public keys ship.
++    rm -rf "$scratch/root/etc/portage/gnupg"
++  fi
+ # END dracut
+ else
+ # BEGIN mkinitcpio
+@@ -212,6 +228,14 @@ elif [[ $distribution == debian || $distribution == ubuntu ]]; then
+   # second letter describes the current state. Exclude packages with errors.
+   chroot "$scratch/root" dpkg-query -W -f '${db:Status-Abbrev} ${Package} ${Version} ${Architecture}\n' |
+     awk '$1 ~ /^.i$/ {print $2, $3, $4}' | sort > "$output/packages.txt"
++elif [[ $distribution == gentoo ]]; then
++  # Portage's installed-package database: category/name, version-revision and
++  # the repository each package came from (gentoo or aurora).
++  chroot "$scratch/root" python3 -c 'import portage
++installed = portage.db[portage.root]["vartree"].dbapi
++for cpv in installed.cpv_all():
++    key = portage.cpv_getkey(cpv)
++    print(key, cpv[len(key) + 1:], installed.aux_get(cpv, ["repository"])[0])' | sort > "$output/packages.txt"
+ else
+   chroot "$scratch/root" pacman -Q > "$output/packages.txt"
+ fi
+@@ -254,7 +278,7 @@ for name in ('boot.img','root.img'):
+  with path.open('rb') as stream: digest=hashlib.file_digest(stream,'sha256').hexdigest()
+  images[name]={'bytes':path.stat().st_size,'sha256':digest}
+ (out/'image.json').write_text(json.dumps({'schema':1,'installation_profile':profile,
+- 'layout_kind':{'fedora':'fedora','arch':'alarm','debian':'debian','ubuntu':'ubuntu'}[sys.argv[7]]+'-btrfs-v1',
++ 'layout_kind':{'fedora':'fedora','arch':'alarm','debian':'debian','ubuntu':'ubuntu','gentoo':'gentoo'}[sys.argv[7]]+'-btrfs-v1',
+  'root_uuid':sys.argv[3],'boot_uuid':sys.argv[4],'efi_uuid':sys.argv[5],
+  'efi_volume_id':sys.argv[5].replace('-',''),'efi_bytes':int(sys.argv[6]),
+  'root_subvolume':'root','home_subvolume':'home','images':images,
+diff --git a/qa/firstboot/payload.py b/qa/firstboot/payload.py
+index 26c1564..4d97a35 100644
+--- a/qa/firstboot/payload.py
++++ b/qa/firstboot/payload.py
+@@ -38,6 +38,9 @@ KNOWN_PROFILES: dict[str, tuple[str, str]] = {
+     "nixos-minimal": ("aurora-silicon/nixos-aurora", "payload-nixos-minimal-"),
+     "ubuntu-gnome": ("aurora-silicon/ubuntu-aurora", "payload-ubuntu-gnome-"),
+     "ubuntu-minimal": ("aurora-silicon/ubuntu-aurora", "payload-ubuntu-minimal-"),
++    "gentoo-kde": ("aurora-silicon/gentoo-aurora", "payload-gentoo-kde-"),
++    "gentoo-gnome": ("aurora-silicon/gentoo-aurora", "payload-gentoo-gnome-"),
++    "gentoo-minimal": ("aurora-silicon/gentoo-aurora", "payload-gentoo-minimal-"),
+ }
+ 
+ 
+diff --git a/tests/test_finalize_image.py b/tests/test_finalize_image.py
+index 9bb20aa..3a82e29 100644
+--- a/tests/test_finalize_image.py
++++ b/tests/test_finalize_image.py
+@@ -89,7 +89,8 @@ class ImageRecordTests(unittest.TestCase):
+         for profile, distribution, layout in (('fedora-kde', 'fedora', 'fedora-btrfs-v1'),
+                                               ('arch-gnome', 'arch', 'alarm-btrfs-v1'),
+                                               ('debian-minimal', 'debian', 'debian-btrfs-v1'),
+-                                              ('ubuntu-gnome', 'ubuntu', 'ubuntu-btrfs-v1')):
++                                              ('ubuntu-gnome', 'ubuntu', 'ubuntu-btrfs-v1'),
++                                              ('gentoo-kde', 'gentoo', 'gentoo-btrfs-v1')):
+             record = self.write_record(profile, distribution)
+             self.assertEqual(record['layout_kind'], layout)
+             self.assertEqual(record['installation_profile'], profile)
+@@ -149,7 +150,7 @@ chroot() {
+       esac;;
+     getent) [[ -e $fixtures/wheel ]];;
+     lsinitrd) printf 'usr/lib/systemd/system/aurora-initrd-root.service\netc/aurora/image-layout\n';;
+-    dpkg-query|rpm|pacman) cat "$fixtures/$1";;
++    dpkg-query|rpm|pacman|python3) cat "$fixtures/$1";;
+   esac
+ }
+ python3() { record "python3 $*"; }
+@@ -182,7 +183,9 @@ class StepTests(unittest.TestCase):
+     def test_profiles_select_their_distribution_and_initrd_tool(self):
+         for profile, expected in (('fedora-kde', 'fedora dracut'), ('arch-minimal', 'arch mkinitcpio'),
+                                   ('debian-gnome', 'debian dracut'), ('ubuntu-gnome', 'ubuntu dracut'),
+-                                  ('ubuntu-minimal', 'ubuntu dracut'), ('nixos-kde', None)):
++                                  ('ubuntu-minimal', 'ubuntu dracut'), ('gentoo-kde', 'gentoo dracut'),
++                                  ('gentoo-gnome', 'gentoo dracut'), ('gentoo-minimal', 'gentoo dracut'),
++                                  ('nixos-kde', None)):
+             with self.subTest(profile=profile):
+                 script = f'profile={profile}\n' + block('profile') + 'echo "$distribution $backend"\n'
+                 result = subprocess.run(['bash', '-c', script], capture_output=True, text=True)
+@@ -193,7 +196,7 @@ class StepTests(unittest.TestCase):
+ 
+     def test_only_fedora_uses_fedora_grub(self):
+         for profile, flavor in (('fedora-gnome', 'fedora'), ('arch-kde', 'arch'),
+-                                ('debian-kde', 'arch'), ('ubuntu-gnome', 'arch')):
++                                ('debian-kde', 'arch'), ('ubuntu-gnome', 'arch'), ('gentoo-minimal', 'arch')):
+             with self.subTest(profile=profile):
+                 result, log, _ = self.run_step('grub', profile)
+                 self.assertEqual(result.returncode, 0, result.stderr)
+@@ -262,6 +265,41 @@ class StepTests(unittest.TestCase):
+         # Anaconda's initial setup and SELinux labelling are Fedora's alone.
+         self.assertFalse([line for line in log if 'initial-setup' in line or line.startswith('/bin/bash')])
+ 
++    def test_gentoo_checks_presets_as_its_first_boot_and_keeps_dracuts_initrd_name(self):
++        files = {'wheel': '', 'unit-files': '', 'scratch/root/etc/portage/gnupg/pass': 'local\n'}
++        result, log, _ = self.run_step('dracut', 'gentoo-kde', files)
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertIn('systemctl preset-all --preset-mode=enable-only', log)
++        # Its images name every unit they keep on in a preset, as Debian's do.
++        self.assertIn('systemctl list-unit-files --no-legend --no-pager', log)
++        # installkernel's name, which is dracut's default (not Debian's initrd.img-).
++        self.assertIn('dracut --force --no-hostonly --add aurora-root systemd-ask-password '
++                      '/boot/initramfs-7.3.0-1-aurora.img 7.3.0-1-aurora', log)
++        self.assertFalse([line for line in log if 'initial-setup' in line or line.startswith('/bin/bash')])
++
++    def test_gentoo_images_carry_no_local_portage_key(self):
++        with tempfile.TemporaryDirectory() as temporary:
++            root = Path(temporary)
++            keyring = root / 'scratch/root/etc/portage/gnupg'
++            keyring.mkdir(parents=True)
++            (keyring / 'pass').write_text('local\n')
++            (root / 'scratch/root/usr/lib/modules/7.3.0-aurora31').mkdir(parents=True)
++            (root / 'output').mkdir()
++            (root / 'unit-files').write_text('')
++            (root / 'wheel').write_text('')
++            script = (f'set -euo pipefail\nfixtures={root}\nscratch=$fixtures/scratch\n'
++                      'output=$fixtures/output\nprofile=gentoo-minimal\n' + STUBS + block('profile') + block('dracut'))
++            result = subprocess.run(['bash', '-c', script], capture_output=True, text=True)
++            self.assertEqual(result.returncode, 0, result.stderr)
++            self.assertFalse(keyring.exists())
++
++    def test_gentoo_units_must_match_their_presets(self):
++        line = 'sshd.service enabled disabled\n'
++        result, log, _ = self.run_step('dracut', 'gentoo-minimal', {'wheel': '', 'unit-files': line})
++        self.assertNotEqual(result.returncode, 0)
++        self.assertIn('against their presets', result.stderr)
++        self.assertFalse([entry for entry in log if entry.startswith('dracut')])
++
+     def test_fedora_checks_presets_in_full_and_labels_its_root(self):
+         result, log, _ = self.run_step('dracut', 'fedora-kde')
+         self.assertEqual(result.returncode, 0, result.stderr)
+@@ -319,6 +357,14 @@ class StepTests(unittest.TestCase):
+                 self.assertEqual(result.returncode, 0, result.stderr)
+                 self.assertEqual(packages, 'linux-image-aurora 7.3 arm64\nzstd 1.5 arm64\n')
+ 
++    def test_gentoo_lists_portages_installed_packages_with_their_repository(self):
++        listing = ('sys-kernel/aurora-kernel 7.3.0_p31 aurora\n'
++                   'app-shells/bash 5.3_p3 gentoo\n')
++        result, log, packages = self.run_step('package list', 'gentoo-gnome', {'python3': listing})
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertTrue(log[0].startswith('python3 -c import portage'), log)
++        self.assertEqual(packages, 'app-shells/bash 5.3_p3 gentoo\nsys-kernel/aurora-kernel 7.3.0_p31 aurora\n')
++
+     def test_debian_lists_only_its_installed_packages(self):
+         # A removed package whose configuration files remain is in state rc.
+         result, log, packages = self.run_step('package list', 'debian-kde',
