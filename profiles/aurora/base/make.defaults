@@ -11,3 +11,8 @@ GRUB_PLATFORMS="efi-64"
 # Aurora's kernel is sys-kernel/aurora-kernel; out-of-tree module ebuilds must
 # not pull in Gentoo's distribution kernel.
 USE="-dist-kernel"
+
+# Firmware for the Mac's peripherals and the USB network adapters the other
+# Aurora distributions support (sys-kernel/linux-firmware) is redistributable
+# but not free; every installation needs it.
+ACCEPT_LICENSE="@BINARY-REDISTRIBUTABLE"
