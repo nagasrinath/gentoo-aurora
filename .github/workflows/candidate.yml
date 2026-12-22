@@ -6,7 +6,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**', 'tests/**']
+    # Changes that cannot change a package or an image do not restart the builds.
+    paths-ignore: ['**.md', 'docs/**', 'tests/**', 'scripts/check-resolution', 'scripts/check-overlay.py',
+                   '.github/workflows/checks.yml']
 permissions:
   contents: read
 defaults:

@@ -23,7 +23,11 @@ for profile in "${profiles[@]}"; do
   mapfile -t packages < <(python3 -c 'import json, sys
 lists = json.load(open(sys.argv[1]))
 print("\n".join(lists["common"] + lists[sys.argv[2]]))' "$root/images/packages.json" "$profile")
-  if output=$(emerge --pretend --quiet --update --deep --newuse --autounmask=n @world "${packages[@]}" 2>&1); then
+  # As build-image installs: Gentoo's binary packages wherever their flags
+  # match, which also breaks the build-time cycles a from-source resolution
+  # of a desktop reports (docutils, Pillow, HarfBuzz, GLib).
+  if output=$(emerge --pretend --quiet --update --deep --newuse --getbinpkg --usepkg --binpkg-respect-use=y \
+    --autounmask=n @world "${packages[@]}" 2>&1); then
     echo "check-resolution: $profile: $(grep -c '^\[' <<<"$output") packages resolve"
   else
     printf '%s\n' "$output" | grep -vE '^\s*$|news item|eselect news' >&2
