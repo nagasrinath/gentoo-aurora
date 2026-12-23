@@ -334,14 +334,18 @@ fi
 if [[ $desktop == gnome ]]; then
   # As in debian-aurora's images, the default dock has Firefox. GNOME's own
   # default names Epiphany, which these images do not carry, and GNOME leaves
-  # out entries whose desktop file is missing.
-  [[ -f $mountroot/usr/share/applications/firefox.desktop ]] ||
-    { echo "Firefox's desktop file is missing" >&2; exit 1; }
+  # out entries whose desktop file is missing. Gentoo's Firefox ESR installs
+  # firefox-esr.desktop, its rapid release firefox.desktop.
+  browser=
+  for name in firefox-esr.desktop firefox.desktop; do
+    [[ -f $mountroot/usr/share/applications/$name ]] && browser=$name
+  done
+  [[ $browser ]] || { echo "Firefox's desktop file is missing" >&2; exit 1; }
   dock=$(chroot "$mountroot" env GSETTINGS_BACKEND=memory gsettings get org.gnome.shell favorite-apps)
   if [[ $dock == *"'org.gnome.Epiphany.desktop'"* ]]; then
-    dock=${dock//org.gnome.Epiphany.desktop/firefox.desktop}
-  elif [[ $dock != *"'firefox.desktop'"* ]]; then
-    dock="['firefox.desktop', ${dock#\[}"
+    dock=${dock//org.gnome.Epiphany.desktop/$browser}
+  elif [[ $dock != *"'$browser'"* ]]; then
+    dock="['$browser', ${dock#\[}"
   fi
   printf '[org.gnome.shell]\nfavorite-apps=%s\n' "$dock" \
     > "$mountroot/usr/share/glib-2.0/schemas/95_aurora-dock.gschema.override"

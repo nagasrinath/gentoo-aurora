@@ -63,7 +63,7 @@ The build follows alarm-aurora's and debian-aurora's `scripts/build-image` step 
 - `sshd.service` and `sshd.socket`;
 - Gentoo's set-user-ID paths (`/usr/lib64/misc/ssh-keysign`, `/usr/libexec/dbus-daemon-launch-helper`);
 - the Plasma look check of Debian's desktop-base is gone;
-- the GNOME dock check is unchanged; GNOME's own default dock names Epiphany instead of Debian's `firefox-esr.desktop`, so `build-image` puts `firefox.desktop` in its place;
+- the GNOME dock check is unchanged; GNOME's own default dock names Epiphany instead of Debian's `firefox-esr.desktop`, so `build-image` puts Firefox's desktop file (`firefox-esr.desktop` for Gentoo's stable ESR) in its place;
 - the fingerprint expectations apply only where `pam_fprintd` is installed; the password side of the Touch ID check always applies;
 - `portage`: the channel's binary package feed with signature checks, refusal of unsigned packages, every other feed over https, the aurora repository synced from git, the desktop's Aurora profile, Gentoo's Mesa masked, `/etc/default/grub` reading the drop-ins, and no build leftovers.
 

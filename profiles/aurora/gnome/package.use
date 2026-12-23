@@ -1,3 +1,7 @@
 # Dependencies of the GNOME installation's packages that Gentoo's GNOME
 # profile does not enable by itself.
 net-libs/ngtcp2 gnutls
+
+# Gentoo's binary Firefox with GNOME Shell's search provider is built with
+# profile-guided optimisation; without pgo it would be compiled from source.
+www-client/firefox pgo
