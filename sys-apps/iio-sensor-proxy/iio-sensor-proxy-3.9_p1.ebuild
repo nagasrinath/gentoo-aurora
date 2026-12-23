@@ -9,8 +9,13 @@ inherit aurora meson systemd udev
 MY_PV=${PV%_p*}
 DESCRIPTION="IIO sensors to D-Bus proxy, reporting ambient colour temperature (Aurora)"
 HOMEPAGE="https://gitlab.freedesktop.org/hadess/iio-sensor-proxy"
+# Debian's original tarball of the 3.9 tag, from snapshot.debian.org, which
+# keeps it unchanged: GitLab regenerates its tag archives, so their bytes
+# drift from a recorded Manifest (the same file, 67842 bytes, was
+# GitLab's archive when Debian took it).
 SRC_URI+="
-	https://gitlab.freedesktop.org/hadess/iio-sensor-proxy/-/archive/${MY_PV}/${PN}-${MY_PV}.tar.bz2
+	https://snapshot.debian.org/archive/debian/20260322T143240Z/pool/main/i/${PN}/${PN}_${MY_PV}.orig.tar.bz2
+		-> ${PN}-${MY_PV}.tar.bz2
 "
 S="${WORKDIR}/${PN}-${MY_PV}"
 
