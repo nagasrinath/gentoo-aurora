@@ -331,6 +331,24 @@ if [[ $desktop == kde ]]; then
   [[ -f $mountroot/usr/lib/systemd/system/plasmalogin.service.d/aurora-gpu-ready.conf ]]
   [[ -f $mountroot/usr/lib/systemd/system/plymouth-quit.service.d/aurora-firstboot.conf ]]
 fi
+if [[ $desktop == gnome ]]; then
+  # As in debian-aurora's images, the default dock has Firefox. GNOME's own
+  # default names Epiphany, which these images do not carry, and GNOME leaves
+  # out entries whose desktop file is missing.
+  [[ -f $mountroot/usr/share/applications/firefox.desktop ]] ||
+    { echo "Firefox's desktop file is missing" >&2; exit 1; }
+  dock=$(chroot "$mountroot" env GSETTINGS_BACKEND=memory gsettings get org.gnome.shell favorite-apps)
+  if [[ $dock == *"'org.gnome.Epiphany.desktop'"* ]]; then
+    dock=${dock//org.gnome.Epiphany.desktop/firefox.desktop}
+  elif [[ $dock != *"'firefox.desktop'"* ]]; then
+    dock="['firefox.desktop', ${dock#\[}"
+  fi
+  printf '[org.gnome.shell]\nfavorite-apps=%s\n' "$dock" \
+    > "$mountroot/usr/share/glib-2.0/schemas/95_aurora-dock.gschema.override"
+  chroot "$mountroot" glib-compile-schemas /usr/share/glib-2.0/schemas
+  [[ $(chroot "$mountroot" env GSETTINGS_BACKEND=memory gsettings get org.gnome.shell favorite-apps) == "$dock" ]] ||
+    { echo 'The default dock was not set' >&2; exit 1; }
+fi
 if [[ $desktop != minimal ]]; then
   # The Aurora theme draws aura's logo where aura left it, with the spinner
   # below; dracut adds Plymouth to the initrd where it is installed.

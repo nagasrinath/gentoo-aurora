@@ -51,6 +51,11 @@ src_install() {
 	# same name, so aurora-sep can take it over unchanged.
 	insinto /usr/lib/systemd/logind.conf.d
 	newins "${AURORA_PACKAGING}"/packages/aurora-sep/logind-aurora-sep.conf 05-aurora-sep.conf
+	# In Plasma, PowerDevil handles the button instead of logind; aurora-sep's
+	# powerdevilrc makes its short press suspend there too, not open the
+	# logout screen.
+	insinto /etc/xdg
+	doins "${AURORA_PACKAGING}"/packages/aurora-sep/powerdevilrc
 
 	# Gentoo's systemd ships Arch's disable-everything 99-default.preset, so
 	# debian-aurora's 99-aurora-default.preset is not needed.
